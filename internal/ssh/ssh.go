@@ -119,7 +119,7 @@ func buildSSHArgs(host string, remoteCommand string, allocateTTY bool) []string 
 }
 
 func controlSocketPath() string {
-	dir := filepath.Join(os.TempDir(), fmt.Sprintf("foundation-ssh-%d", os.Getuid()))
+	dir := filepath.Join("/tmp", fmt.Sprintf("fssh-%d", os.Getuid()))
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return ""
 	}
