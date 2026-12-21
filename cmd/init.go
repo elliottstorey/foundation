@@ -109,6 +109,9 @@ fi`,
 }
 
 func printServerAliasTip(host string) {
+	if strings.TrimSpace(os.Getenv("FOUNDATION_SERVER")) == host {
+		return
+	}
 	hosts, _ := ssh.ReadConfigHosts()
 	if slices.Contains(hosts, host) {
 		ui.Muted("Tip: set this to skip picking a server:")

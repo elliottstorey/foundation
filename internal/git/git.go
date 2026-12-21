@@ -43,28 +43,85 @@ func InferServiceName(source string) string {
 	return paths.SanitizeName(cleaned)
 }
 
-func Clone(repoURL string, branch string, destinationDir string) error {
+func GitHubRepoInfo(source string) (sshURL string, keysURL string, ok bool) {
+	cleaned := strings.TrimSuffix(strings.TrimSpace(source), "/")
+	cleaned = strings.TrimSuffix(cleaned, ".git")
+
+	var repoPath string
+	switch {
+	case strings.HasPrefix(cleaned, "git@github.com:"):
+		repoPath = strings.TrimPrefix(cleaned, "git@github.com:")
+	case strings.HasPrefix(cleaned, "https://github.com/"):
+		repoPath = strings.TrimPrefix(cleaned, "https://github.com/")
+	case strings.HasPrefix(cleaned, "http://github.com/"):
+		repoPath = strings.TrimPrefix(cleaned, "http://github.com/")
+	default:
+		return "", "", false
+	}
+
+	parts := strings.Split(repoPath, "/")
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		return "", "", false
+	}
+	return fmt.Sprintf("git@github.com:%s/%s.git", parts[0], parts[1]),
+		fmt.Sprintf("https://github.com/%s/%s/settings/keys/new", parts[0], parts[1]),
+		true
+}
+
+func GenerateDeployKey(keyPath string, comment string) (string, error) {
+	if _, err := os.Stat(keyPath); os.IsNotExist(err) {
+		if err := os.MkdirAll(filepath.Dir(keyPath), 0700); err != nil {
+			return "", err
+		}
+		command := exec.Command("ssh-keygen", "-t", "ed25519", "-N", "", "-C", comment, "-f", keyPath)
+		if output, err := command.CombinedOutput(); err != nil {
+			return "", fmt.Errorf("failed to generate deploy key: %s", strings.TrimSpace(string(output)))
+		}
+	}
+	publicKey, err := os.ReadFile(keyPath + ".pub")
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(publicKey)), nil
+}
+
+func IsAuthError(err error) bool {
+	if err == nil {
+		return false
+	}
+	message := strings.ToLower(err.Error())
+	return strings.Contains(message, "permission denied") ||
+		strings.Contains(message, "could not read username") ||
+		strings.Contains(message, "authentication failed") ||
+		strings.Contains(message, "repository not found") ||
+		strings.Contains(message, "terminal prompts disabled")
+}
+
+func Clone(repoURL string, branch string, destinationDir string, keyPath string) error {
 	if err := os.MkdirAll(filepath.Dir(destinationDir), 0755); err != nil {
 		return err
 	}
+	_ = os.RemoveAll(destinationDir)
+
 	args := []string{"clone", "--depth", "1"}
 	if branch != "" {
 		args = append(args, "--branch", branch)
 	}
 	args = append(args, repoURL, destinationDir)
-	return runStreaming("git", args, nil)
+	_, err := runOutputWithEnv(gitEnv(keyPath), "git", args...)
+	return err
 }
 
 func CurrentSHA(repoDir string) (string, error) {
 	return runOutput("git", "-C", repoDir, "rev-parse", "--short", "HEAD")
 }
 
-func FetchAndCheckUpdate(repoDir string, branch string) (bool, string, error) {
+func FetchAndCheckUpdate(repoDir string, branch string, keyPath string) (bool, string, error) {
 	fetchArgs := []string{"-C", repoDir, "fetch", "--depth", "1", "origin"}
 	if branch != "" {
 		fetchArgs = append(fetchArgs, branch)
 	}
-	if _, err := runOutput("git", fetchArgs...); err != nil {
+	if _, err := runOutputWithEnv(gitEnv(keyPath), "git", fetchArgs...); err != nil {
 		return false, "", err
 	}
 
@@ -110,6 +167,20 @@ func BuildImage(repoDir string, projectName string, serviceName string, sha stri
 	return latestTag, true, nil
 }
 
+func gitEnv(keyPath string) []string {
+	sshCommand := "ssh -o StrictHostKeyChecking=accept-new"
+	if keyPath != "" {
+		if _, err := os.Stat(keyPath); err == nil {
+			escapedKey := "'" + strings.ReplaceAll(keyPath, "'", "'\"'\"'") + "'"
+			sshCommand = fmt.Sprintf("ssh -i %s -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new", escapedKey)
+		}
+	}
+	return append(os.Environ(),
+		"GIT_TERMINAL_PROMPT=0",
+		"GIT_SSH_COMMAND="+sshCommand,
+	)
+}
+
 func shortSHA(sha string) string {
 	if len(sha) > 7 {
 		return sha[:7]
@@ -128,7 +199,14 @@ func runStreaming(name string, args []string, env []string) error {
 }
 
 func runOutput(name string, args ...string) (string, error) {
+	return runOutputWithEnv(nil, name, args...)
+}
+
+func runOutputWithEnv(env []string, name string, args ...string) (string, error) {
 	command := exec.Command(name, args...)
+	if env != nil {
+		command.Env = env
+	}
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 	command.Stdout = &stdout
@@ -136,7 +214,7 @@ func runOutput(name string, args ...string) (string, error) {
 	if err := command.Run(); err != nil {
 		message := strings.TrimSpace(stderr.String())
 		if message != "" {
-			return "", fmt.Errorf("%s %s failed: %s", name, strings.Join(args, " "), message)
+			return "", fmt.Errorf("%s", message)
 		}
 		return "", err
 	}
