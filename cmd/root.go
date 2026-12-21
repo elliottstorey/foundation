@@ -221,6 +221,9 @@ func pickServerHost() (string, error) {
 	if host == "" {
 		return "", fmt.Errorf("no server specified. Pass -s <user@host> or set FOUNDATION_SERVER")
 	}
+	if strings.ContainsAny(host, " \t\n") {
+		return "", fmt.Errorf("invalid server %q: expected user@host or SSH alias", host)
+	}
 	return host, nil
 }
 

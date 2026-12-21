@@ -83,23 +83,19 @@ func RunInteractive(host string, remoteCommand string) error {
 }
 
 func RunOutput(host string, remoteCommand string) (string, error) {
-	command := exec.Command("ssh", host, remoteCommand)
+	command := exec.Command("ssh", "-o", "ConnectTimeout=10", host, remoteCommand)
 	var stdout bytes.Buffer
-	var stderr bytes.Buffer
+	command.Stdin = os.Stdin
 	command.Stdout = &stdout
-	command.Stderr = &stderr
+	command.Stderr = os.Stderr
 	if err := command.Run(); err != nil {
-		message := strings.TrimSpace(stderr.String())
-		if message != "" {
-			return "", fmt.Errorf("%s", message)
-		}
 		return "", err
 	}
 	return strings.TrimSpace(stdout.String()), nil
 }
 
 func buildSSHArgs(host string, remoteCommand string, allocateTTY bool) []string {
-	var args []string
+	args := []string{"-o", "ConnectTimeout=10"}
 	if allocateTTY {
 		args = append(args, "-t")
 	}
