@@ -1,6 +1,8 @@
 # Foundation
 
-Minimalist, self-hosted deployment CLI for Linux VPS servers. One Go binary runs on both your laptop (client) and your server (`/usr/local/bin/foundation`), with zero client config files and human-readable server state under `/srv/foundation/`.
+A simple CLI for deploying apps to your own server.
+
+Point it at your Linux server once, then deploy Git repos and containers, manage domains and environment variables, and check logs from anywhere. With automatic HTTPS, zero-downtime updates, and no config files in your projects.
 
 ## Install
 
@@ -17,21 +19,21 @@ go build -o foundation .
 ## Quick Start
 
 ```bash
-# 1. Bootstrap a fresh Linux VPS
+# 1. Set up a fresh Linux server
 foundation init -s root@203.0.113.10
 export FOUNDATION_SERVER=root@203.0.113.10
 
-# 2. Explicitly create a project
+# 2. Create a project
 foundation project create myapp
 cd ~/code/myapp   # directory name matches "myapp", so -p is inferred
 
-# 3. Add a database (auto-mounts /var/lib/postgresql/data)
+# 3. Add a database
 foundation service add postgres:16-alpine -e POSTGRES_PASSWORD=secret
 
-# 4. Add a Git-backed app (builds with Dockerfile or Railpack)
+# 4. Add a Git-backed app
 foundation service add https://github.com/you/api.git --branch main --port 8080
 
-# 5. Set env (rolls out immediately; PORT also updates Caddy) & attach a domain
+# 5. Set env vars and attach a domain
 foundation env set api DATABASE_URL=postgres://postgres:secret@postgres:5432/postgres
 foundation domain add api api.example.com
 
