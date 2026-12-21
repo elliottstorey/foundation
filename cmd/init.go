@@ -76,26 +76,31 @@ func runLocalInit(skipConfirm bool) error {
 }
 
 func runRemoteInit(host string) error {
-	ui.Step(fmt.Sprintf("Connecting to %s...", host))
-	rawArch, err := ssh.RunOutput(host, "uname -m")
-	if err != nil {
-		return fmt.Errorf("couldn't connect to %s", host)
-	}
-	arch, err := sys.RemoteArch(rawArch)
-	if err != nil {
-		return err
-	}
-
-	downloadURL := releaseDownloadURL(arch)
-	ui.Step(fmt.Sprintf("Installing Foundation on %s...", host))
+	ui.Step(fmt.Sprintf("Setting up %s...", host))
+	baseURL := releaseBaseURL()
 
 	installScript := fmt.Sprintf(
-		"tmp=$(mktemp) && trap 'rm -f \"$tmp\"' EXIT && curl -fsSL %s -o \"$tmp\" && chmod +x \"$tmp\" && if [ \"$(id -u)\" -eq 0 ]; then mv \"$tmp\" /usr/local/bin/foundation && /usr/local/bin/foundation init --local -y; else sudo mv \"$tmp\" /usr/local/bin/foundation && sudo /usr/local/bin/foundation init --local -y; fi",
-		ssh.ShellQuote(downloadURL),
+		`arch=$(uname -m)
+case "$arch" in
+  x86_64|amd64) arch=amd64 ;;
+  aarch64|arm64) arch=arm64 ;;
+  *) echo "Unsupported architecture: $arch" >&2; exit 1 ;;
+esac
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+curl -fsSL %s/foundation-linux-"$arch" -o "$tmp" || { echo "Failed to download Foundation binary." >&2; exit 1; }
+chmod +x "$tmp"
+if [ "$(id -u)" -eq 0 ]; then
+  mv "$tmp" /usr/local/bin/foundation && /usr/local/bin/foundation init --local -y
+else
+  sudo mv "$tmp" /usr/local/bin/foundation && sudo /usr/local/bin/foundation init --local -y
+fi`,
+		ssh.ShellQuote(baseURL),
 	)
 	if err := ssh.RunInteractive(host, installScript); err != nil {
 		return ErrAlreadyReported
 	}
+	ssh.ResetConnection(host)
 
 	fmt.Println()
 	ui.Success(fmt.Sprintf("%s is ready!", host))
@@ -125,10 +130,9 @@ func printServerAliasTip(host string) {
 	fmt.Println("  export FOUNDATION_SERVER=prod")
 }
 
-func releaseDownloadURL(arch string) string {
-	assetName := fmt.Sprintf("foundation-linux-%s", arch)
+func releaseBaseURL() string {
 	if version != "" && version != "dev" {
-		return fmt.Sprintf("https://github.com/%s/releases/download/%s/%s", githubRepo, version, assetName)
+		return fmt.Sprintf("https://github.com/%s/releases/download/%s", githubRepo, version)
 	}
-	return fmt.Sprintf("https://github.com/%s/releases/latest/download/%s", githubRepo, assetName)
+	return fmt.Sprintf("https://github.com/%s/releases/latest/download", githubRepo)
 }

@@ -116,16 +116,44 @@ func shouldRouteRemote(args []string) bool {
 	if len(args) == 0 {
 		return false
 	}
+
+	var positional []string
+	skipNext := false
 	for _, arg := range args {
+		if skipNext {
+			skipNext = false
+			continue
+		}
+		if arg == "--" {
+			break
+		}
 		switch arg {
 		case "-h", "--help", "-v", "--version":
 			return false
+		case "-s", "--server", "-p", "--project", "--inferred-project":
+			skipNext = true
+			continue
+		}
+		if strings.HasPrefix(arg, "-") {
+			continue
+		}
+		positional = append(positional, arg)
+	}
+
+	if len(positional) == 0 {
+		return false
+	}
+	for _, word := range positional {
+		if word == "help" {
+			return false
 		}
 	}
-	firstCommand := findFirstCommand(args)
-	switch firstCommand {
-	case "", "init", "help", "completion":
+
+	switch positional[0] {
+	case "init", "completion":
 		return false
+	case "project", "service", "env", "domain", "volume":
+		return len(positional) > 1
 	default:
 		return true
 	}

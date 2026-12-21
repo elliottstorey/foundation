@@ -65,8 +65,8 @@ func ForwardCommand(host string, args []string) error {
 	quotedCommand := strings.Join(remoteParts, " ")
 	notInstalledMessage := fmt.Sprintf("Foundation isn't set up on %s yet. Run: foundation init -s %s", host, host)
 	remoteCommand := fmt.Sprintf(
-		"if [ ! -x /usr/local/bin/foundation ]; then echo %s >&2; exit 127; fi; if [ \"$(id -u)\" -eq 0 ]; then exec %s; else exec sudo %s; fi",
-		ShellQuote(notInstalledMessage), quotedCommand, quotedCommand,
+		"if [ ! -x /usr/local/bin/foundation ]; then echo %s >&2; exit 127; fi; exec %s",
+		ShellQuote(notInstalledMessage), quotedCommand,
 	)
 
 	sshArgs := buildSSHArgs(host, remoteCommand, ui.IsInteractive())
@@ -87,7 +87,8 @@ func RunInteractive(host string, remoteCommand string) error {
 }
 
 func RunOutput(host string, remoteCommand string) (string, error) {
-	command := exec.Command("ssh", "-o", "ConnectTimeout=10", host, remoteCommand)
+	sshArgs := buildSSHArgs(host, remoteCommand, false)
+	command := exec.Command("ssh", sshArgs...)
 	var stdout bytes.Buffer
 	command.Stdin = os.Stdin
 	command.Stdout = &stdout
@@ -99,12 +100,39 @@ func RunOutput(host string, remoteCommand string) (string, error) {
 }
 
 func buildSSHArgs(host string, remoteCommand string, allocateTTY bool) []string {
-	args := []string{"-o", "ConnectTimeout=10", "-o", "LogLevel=ERROR"}
+	args := []string{
+		"-o", "ConnectTimeout=10",
+		"-o", "LogLevel=ERROR",
+	}
+	if socketPath := controlSocketPath(); socketPath != "" {
+		args = append(args,
+			"-o", "ControlMaster=auto",
+			"-o", "ControlPersist=10m",
+			"-o", "ControlPath="+socketPath,
+		)
+	}
 	if allocateTTY {
 		args = append(args, "-t")
 	}
 	args = append(args, host, remoteCommand)
 	return args
+}
+
+func controlSocketPath() string {
+	dir := filepath.Join(os.TempDir(), fmt.Sprintf("foundation-ssh-%d", os.Getuid()))
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "%C")
+}
+
+func ResetConnection(host string) {
+	socketPath := controlSocketPath()
+	if socketPath == "" {
+		return
+	}
+	command := exec.Command("ssh", "-o", "ControlPath="+socketPath, "-O", "exit", host)
+	_ = command.Run()
 }
 
 func ShellQuote(value string) string {

@@ -45,7 +45,7 @@ networks:
 const caddyfileContent = `import /etc/caddy/sites/*.caddy
 `
 
-const systemdServiceContent = `[Unit]
+const systemdServiceTemplate = `[Unit]
 Description=Foundation Auto-Deploy
 After=network.target docker.service
 Requires=docker.service
@@ -53,7 +53,7 @@ Requires=docker.service
 [Service]
 Type=oneshot
 ExecStart=/usr/local/bin/foundation service deploy
-User=root
+User=%s
 StandardOutput=journal
 StandardError=journal
 `
@@ -79,6 +79,10 @@ type HostMetrics struct {
 }
 
 func BootstrapServer() error {
+	serviceUser := strings.TrimSpace(os.Getenv("SUDO_USER"))
+	if serviceUser == "" {
+		serviceUser = "root"
+	}
 	if err := ensureDocker(); err != nil {
 		return err
 	}
@@ -97,7 +101,23 @@ func BootstrapServer() error {
 	if err := ensureProxyStack(); err != nil {
 		return err
 	}
-	return ensureSystemdTimer()
+	if err := ensureSystemdTimer(serviceUser); err != nil {
+		return err
+	}
+	return ensureOwnerPermissions(serviceUser)
+}
+
+func ensureOwnerPermissions(user string) error {
+	if user == "" || user == "root" {
+		return nil
+	}
+	if err := runQuiet(fmt.Sprintf("usermod -aG docker %s", user)); err != nil {
+		return fmt.Errorf("failed to grant %s access to Docker: %w", user, err)
+	}
+	if err := runQuiet(fmt.Sprintf("chown -R %s:%s %s", user, user, paths.RootDir)); err != nil {
+		return fmt.Errorf("failed to set directory ownership for %s: %w", user, err)
+	}
+	return nil
 }
 
 func ensureDocker() error {
@@ -241,11 +261,12 @@ func identifyPortOwner(port int) string {
 	return ""
 }
 
-func ensureSystemdTimer() error {
+func ensureSystemdTimer(serviceUser string) error {
 	if _, err := exec.LookPath("systemctl"); err != nil {
 		return nil
 	}
-	if err := os.WriteFile("/etc/systemd/system/foundation-deploy.service", []byte(systemdServiceContent), 0644); err != nil {
+	serviceContent := fmt.Sprintf(systemdServiceTemplate, serviceUser)
+	if err := os.WriteFile("/etc/systemd/system/foundation-deploy.service", []byte(serviceContent), 0644); err != nil {
 		return err
 	}
 	if err := os.WriteFile("/etc/systemd/system/foundation-deploy.timer", []byte(systemdTimerContent), 0644); err != nil {

@@ -379,7 +379,7 @@ func deployService(projectName string, serviceName string, service *docker.Servi
 		ui.Muted(fmt.Sprintf("[%s/%s] up to date", projectName, serviceName))
 		return false, nil
 	}
-	ui.Step(fmt.Sprintf("[%s/%s] rolling out new image...", projectName, serviceName))
+	ui.Step(fmt.Sprintf("[%s/%s] rolling out update...", projectName, serviceName))
 	if err := docker.Rollout(projectName, serviceName, service); err != nil {
 		return false, err
 	}

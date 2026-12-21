@@ -15,7 +15,7 @@ const (
 	ProxyCaddyfile = "/srv/foundation/proxy/Caddyfile"
 	ProxyCompose   = "/srv/foundation/proxy/docker-compose.yml"
 	ProjectsDir    = "/srv/foundation/projects"
-	LockFile       = "/run/foundation.lock"
+	LockFile       = "/srv/foundation/.deploy.lock"
 	NetworkName    = "foundation-net"
 	BuildkitName   = "foundation-buildkit"
 )
