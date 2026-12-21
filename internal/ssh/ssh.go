@@ -63,7 +63,11 @@ func ForwardCommand(host string, args []string) error {
 		remoteParts = append(remoteParts, ShellQuote(arg))
 	}
 	quotedCommand := strings.Join(remoteParts, " ")
-	remoteCommand := fmt.Sprintf("if [ \"$(id -u)\" -eq 0 ]; then exec %s; else exec sudo %s; fi", quotedCommand, quotedCommand)
+	notInstalledMessage := fmt.Sprintf("Foundation isn't set up on %s yet. Run: foundation init -s %s", host, host)
+	remoteCommand := fmt.Sprintf(
+		"if [ ! -x /usr/local/bin/foundation ]; then echo %s >&2; exit 127; fi; if [ \"$(id -u)\" -eq 0 ]; then exec %s; else exec sudo %s; fi",
+		ShellQuote(notInstalledMessage), quotedCommand, quotedCommand,
+	)
 
 	sshArgs := buildSSHArgs(host, remoteCommand, ui.IsInteractive())
 	command := exec.Command("ssh", sshArgs...)

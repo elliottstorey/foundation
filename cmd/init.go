@@ -76,7 +76,7 @@ func runRemoteInit(host string) error {
 	ui.Step(fmt.Sprintf("Connecting to %s...", host))
 	rawArch, err := ssh.RunOutput(host, "uname -m")
 	if err != nil {
-		return fmt.Errorf("couldn't connect to %s: %w", host, err)
+		return fmt.Errorf("couldn't connect to %s", host)
 	}
 	arch, err := sys.RemoteArch(rawArch)
 	if err != nil {
@@ -87,7 +87,7 @@ func runRemoteInit(host string) error {
 	ui.Step(fmt.Sprintf("Installing Foundation on %s...", host))
 
 	installScript := fmt.Sprintf(
-		"curl -fsSL %s -o /tmp/foundation && chmod +x /tmp/foundation && if [ \"$(id -u)\" -eq 0 ]; then mv /tmp/foundation /usr/local/bin/foundation && /usr/local/bin/foundation init --local -y; else sudo mv /tmp/foundation /usr/local/bin/foundation && sudo /usr/local/bin/foundation init --local -y; fi",
+		"tmp=$(mktemp) && trap 'rm -f \"$tmp\"' EXIT && curl -fsSL %s -o \"$tmp\" && chmod +x \"$tmp\" && if [ \"$(id -u)\" -eq 0 ]; then mv \"$tmp\" /usr/local/bin/foundation && /usr/local/bin/foundation init --local -y; else sudo mv \"$tmp\" /usr/local/bin/foundation && sudo /usr/local/bin/foundation init --local -y; fi",
 		ssh.ShellQuote(downloadURL),
 	)
 	if err := ssh.RunInteractive(host, installScript); err != nil {

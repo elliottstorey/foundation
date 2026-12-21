@@ -132,7 +132,7 @@ func Restart(projectName string, serviceName string) error {
 }
 
 func Logs(projectName string, serviceName string) error {
-	return runStreaming("docker", "compose", "-f", paths.ProjectCompose(projectName), "logs", "-f", serviceName)
+	return runStreaming("docker", "compose", "-f", paths.ProjectCompose(projectName), "logs", "-f", "--tail", "100", serviceName)
 }
 
 func Exec(projectName string, serviceName string, commandArgs []string) error {

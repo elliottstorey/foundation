@@ -87,6 +87,9 @@ func newEnvSetCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
+				if key == "" {
+					return fmt.Errorf("variable name is required")
+				}
 				value, err := ui.PromptInput("Variable value", "", "")
 				if err != nil {
 					return err

@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/elliottstorey/foundation/internal/docker"
 	"github.com/elliottstorey/foundation/internal/paths"
@@ -89,6 +90,9 @@ func newVolumeAddCmd() *cobra.Command {
 			}
 			if containerPath == "" {
 				return fmt.Errorf("mount path is required")
+			}
+			if !strings.HasPrefix(containerPath, "/") {
+				return fmt.Errorf("mount path %q must be absolute (e.g. /data)", containerPath)
 			}
 
 			service := compose.Services[serviceName]

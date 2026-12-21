@@ -161,7 +161,7 @@ func newServiceAddCmd() *cobra.Command {
 
 			if git.IsGitSource(source) {
 				repoDir := paths.ServiceRepoDir(projectName, serviceName)
-				ui.Info(fmt.Sprintf("Cloning %s...", source))
+				ui.Step(fmt.Sprintf("Cloning %s...", source))
 				if err := git.Clone(source, branch, repoDir); err != nil {
 					return err
 				}
@@ -169,7 +169,7 @@ func newServiceAddCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				ui.Info(fmt.Sprintf("Building %s/%s (%s)...", projectName, serviceName, sha))
+				ui.Step(fmt.Sprintf("Building %s/%s (%s)...", projectName, serviceName, sha))
 				imageTag, usedRailpack, err := git.BuildImage(repoDir, projectName, serviceName, sha)
 				if err != nil {
 					return err
@@ -193,7 +193,7 @@ func newServiceAddCmd() *cobra.Command {
 					envValues["PORT"] = "3000"
 				}
 			} else {
-				ui.Info(fmt.Sprintf("Pulling %s...", source))
+				ui.Step(fmt.Sprintf("Pulling %s...", source))
 				if err := docker.PullImage(source); err != nil {
 					return err
 				}
@@ -231,7 +231,7 @@ func newServiceAddCmd() *cobra.Command {
 				return err
 			}
 
-			ui.Info(fmt.Sprintf("Starting %s/%s...", projectName, serviceName))
+			ui.Step(fmt.Sprintf("Starting %s/%s...", projectName, serviceName))
 			if err := docker.Rollout(projectName, serviceName, service); err != nil {
 				return err
 			}
@@ -353,7 +353,7 @@ func deployService(projectName string, serviceName string, service *docker.Servi
 			ui.Muted(fmt.Sprintf("[%s/%s] up to date (%s)", projectName, serviceName, sha))
 			return false, nil
 		}
-		ui.Info(fmt.Sprintf("[%s/%s] rebuilding (%s)...", projectName, serviceName, sha))
+		ui.Step(fmt.Sprintf("[%s/%s] rebuilding (%s)...", projectName, serviceName, sha))
 		imageTag, _, err := git.BuildImage(repoDir, projectName, serviceName, sha)
 		if err != nil {
 			return false, err
@@ -379,7 +379,7 @@ func deployService(projectName string, serviceName string, service *docker.Servi
 		ui.Muted(fmt.Sprintf("[%s/%s] up to date", projectName, serviceName))
 		return false, nil
 	}
-	ui.Info(fmt.Sprintf("[%s/%s] rolling out new image...", projectName, serviceName))
+	ui.Step(fmt.Sprintf("[%s/%s] rolling out new image...", projectName, serviceName))
 	if err := docker.Rollout(projectName, serviceName, service); err != nil {
 		return false, err
 	}

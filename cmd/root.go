@@ -39,10 +39,13 @@ var rootCmd = &cobra.Command{
 }
 
 func init() {
+	rootCmd.CompletionOptions.DisableDefaultCmd = true
 	rootCmd.PersistentFlags().StringVarP(&serverFlag, "server", "s", "", "Target server (user@host or SSH alias)")
 	rootCmd.PersistentFlags().StringVarP(&projectFlag, "project", "p", "", "Target project (inferred from current directory if it exists)")
 	rootCmd.PersistentFlags().StringVar(&inferredProject, "inferred-project", "", "Client working directory project hint")
 	_ = rootCmd.PersistentFlags().MarkHidden("inferred-project")
+
+	rootCmd.SetUsageTemplate(styledUsageTemplate())
 
 	rootCmd.AddCommand(
 		newInitCmd(),
@@ -53,6 +56,27 @@ func init() {
 		newDomainCmd(),
 		newVolumeCmd(),
 	)
+}
+
+func styledUsageTemplate() string {
+	return ui.SectionStyle.Render("Usage:") + `{{if .Runnable}}
+  {{.UseLine}}{{end}}{{if .HasAvailableSubCommands}}
+  {{.CommandPath}} [command]{{end}}{{if gt (len .Aliases) 0}}
+
+` + ui.SectionStyle.Render("Aliases:") + `
+  {{.NameAndAliases}}{{end}}{{if .HasAvailableSubCommands}}
+
+` + ui.SectionStyle.Render("Commands:") + `{{range .Commands}}{{if (or .IsAvailableCommand (eq .Name "help"))}}
+  {{rpad .Name .NamePadding }} {{.Short}}{{end}}{{end}}{{end}}{{if .HasAvailableLocalFlags}}
+
+` + ui.SectionStyle.Render("Flags:") + `
+{{.LocalFlags.FlagUsages | trimTrailingWhitespaces}}{{end}}{{if .HasAvailableInheritedFlags}}
+
+` + ui.SectionStyle.Render("Global Flags:") + `
+{{.InheritedFlags.FlagUsages | trimTrailingWhitespaces}}{{end}}{{if .HasAvailableSubCommands}}
+
+Use "{{.CommandPath}} [command] --help" for more information about a command.{{end}}
+`
 }
 
 func Execute() error {
@@ -221,7 +245,7 @@ func pickServerHost() (string, error) {
 	if host == "" {
 		return "", fmt.Errorf("no server specified. Pass -s <user@host> or set FOUNDATION_SERVER")
 	}
-	if strings.ContainsAny(host, " \t\n") {
+	if strings.ContainsAny(host, " \t\n") || strings.HasPrefix(host, "-") {
 		return "", fmt.Errorf("invalid server %q: expected user@host or SSH alias", host)
 	}
 	return host, nil

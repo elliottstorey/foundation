@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/elliottstorey/foundation/internal/caddy"
 	"github.com/elliottstorey/foundation/internal/docker"
@@ -22,6 +23,14 @@ func newDomainCmd() *cobra.Command {
 		newDomainRemoveCmd(),
 	)
 	return command
+}
+
+func normalizeDomainHost(raw string) string {
+	host := strings.TrimSpace(strings.ToLower(raw))
+	host = strings.TrimPrefix(host, "https://")
+	host = strings.TrimPrefix(host, "http://")
+	host = strings.TrimSuffix(host, "/")
+	return host
 }
 
 func newDomainListCmd() *cobra.Command {
@@ -89,8 +98,12 @@ func newDomainAddCmd() *cobra.Command {
 			} else {
 				return fmt.Errorf("domain host is required")
 			}
+			host = normalizeDomainHost(host)
 			if host == "" {
 				return fmt.Errorf("domain host is required")
+			}
+			if strings.ContainsAny(host, " \t\n/") {
+				return fmt.Errorf("invalid domain %q: expected a hostname like api.example.com", host)
 			}
 
 			service := compose.Services[serviceName]

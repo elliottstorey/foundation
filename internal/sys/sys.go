@@ -119,6 +119,10 @@ func ensureRailpack() error {
 
 func ensureUFW() error {
 	if _, err := exec.LookPath("ufw"); err != nil {
+		if _, aptErr := exec.LookPath("apt-get"); aptErr != nil {
+			fmt.Println("! ufw not found; please make sure only ports 22, 80, and 443 are open")
+			return nil
+		}
 		if err := runShell("apt-get update -qq && apt-get install -y -qq ufw"); err != nil {
 			return fmt.Errorf("failed to install ufw: %w", err)
 		}
