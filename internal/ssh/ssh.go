@@ -58,11 +58,12 @@ func ParseConfigHosts(configPath string) ([]string, error) {
 
 func ForwardCommand(host string, args []string) error {
 	remoteParts := make([]string, 0, len(args)+1)
-	remoteParts = append(remoteParts, "foundation")
+	remoteParts = append(remoteParts, "/usr/local/bin/foundation")
 	for _, arg := range args {
 		remoteParts = append(remoteParts, ShellQuote(arg))
 	}
-	remoteCommand := strings.Join(remoteParts, " ")
+	quotedCommand := strings.Join(remoteParts, " ")
+	remoteCommand := fmt.Sprintf("if [ \"$(id -u)\" -eq 0 ]; then exec %s; else exec sudo %s; fi", quotedCommand, quotedCommand)
 
 	sshArgs := buildSSHArgs(host, remoteCommand, ui.IsInteractive())
 	command := exec.Command("ssh", sshArgs...)

@@ -13,6 +13,11 @@ import (
 	"github.com/spf13/cobra"
 )
 
+const (
+	manualServerOption = "Enter another server..."
+	cliShort           = "Deploy apps to your own server from one simple CLI."
+)
+
 var (
 	version         = "dev"
 	serverFlag      string
@@ -21,16 +26,21 @@ var (
 )
 
 var rootCmd = &cobra.Command{
-	Use:           "foundation",
-	Short:         "Minimalist self-hosted deployment CLI",
+	Use:   "foundation",
+	Short: cliShort,
+	Long: ui.BrandStyle.Render("Foundation") + "\n" +
+		cliShort + "\n\n" +
+		"Point it at your Linux server once, then deploy Git repos and containers,\n" +
+		"manage domains and environment variables, and check logs from anywhere.\n" +
+		"With automatic HTTPS, zero-downtime updates, and no config files in your projects.",
 	Version:       version,
 	SilenceUsage:  true,
 	SilenceErrors: true,
 }
 
 func init() {
-	rootCmd.PersistentFlags().StringVarP(&serverFlag, "server", "s", "", "Remote server SSH host")
-	rootCmd.PersistentFlags().StringVarP(&projectFlag, "project", "p", "", "Project name")
+	rootCmd.PersistentFlags().StringVarP(&serverFlag, "server", "s", "", "Target server (user@host or SSH alias)")
+	rootCmd.PersistentFlags().StringVarP(&projectFlag, "project", "p", "", "Target project (inferred from current directory if it exists)")
 	rootCmd.PersistentFlags().StringVar(&inferredProject, "inferred-project", "", "Client working directory project hint")
 	_ = rootCmd.PersistentFlags().MarkHidden("inferred-project")
 
@@ -127,7 +137,7 @@ func extractServerAndForwardArgs(args []string) (string, []string, error) {
 		}
 		if arg == "-s" || arg == "--server" {
 			if index+1 >= len(args) {
-				return "", nil, fmt.Errorf("flag %s requires a host value", arg)
+				return "", nil, fmt.Errorf("flag %s requires a server (e.g. you@203.0.113.10)", arg)
 			}
 			serverHost = args[index+1]
 			index++
@@ -183,14 +193,35 @@ func hasProjectFlag(args []string) bool {
 }
 
 func pickServerHost() (string, error) {
+	if !ui.IsInteractive() {
+		return "", fmt.Errorf("no server specified. Pass -s <user@host> or set FOUNDATION_SERVER")
+	}
+
 	hosts, err := ssh.ReadConfigHosts()
 	if err != nil {
 		return "", err
 	}
-	if len(hosts) == 0 || !ui.IsInteractive() {
-		return "", fmt.Errorf("No server specified. Pass -s <user@host> or set FOUNDATION_SERVER.")
+
+	var chosen string
+	if len(hosts) > 0 {
+		options := append(hosts, manualServerOption)
+		chosen, err = ui.PromptSelect("Which server?", options)
+		if err != nil {
+			return "", err
+		}
+		if chosen != manualServerOption {
+			return chosen, nil
+		}
 	}
-	return ui.PromptSelect("Select server", hosts)
+
+	host, err := ui.PromptInput("Enter server (user@host or SSH alias)", "you@203.0.113.10", "")
+	if err != nil {
+		return "", err
+	}
+	if host == "" {
+		return "", fmt.Errorf("no server specified. Pass -s <user@host> or set FOUNDATION_SERVER")
+	}
+	return host, nil
 }
 
 func resolveProject() (string, error) {
@@ -220,9 +251,9 @@ func resolveProject() (string, error) {
 			return "", err
 		}
 		if len(projects) == 0 {
-			return "", fmt.Errorf("no projects found (create one with: foundation project create <name>)")
+			return "", fmt.Errorf("no projects yet (create one with: foundation project create <name>)")
 		}
-		selected, err := ui.PromptSelect("Select project", projects)
+		selected, err := ui.PromptSelect("Which project?", projects)
 		if err != nil {
 			return "", err
 		}
@@ -247,12 +278,12 @@ func resolveService(projectName string, compose *docker.ComposeFile, args []stri
 
 	names := compose.ServiceNames()
 	if len(names) == 0 {
-		return "", fmt.Errorf("project %q has no services", projectName)
+		return "", fmt.Errorf("project %q has no services yet", projectName)
 	}
 	if !ui.IsInteractive() {
 		return "", fmt.Errorf("service name is required")
 	}
-	return ui.PromptSelect(fmt.Sprintf("Select service in %s", projectName), names)
+	return ui.PromptSelect(fmt.Sprintf("Which service in %s?", projectName), names)
 }
 
 func confirmOrYes(prompt string, skipConfirm bool) (bool, error) {

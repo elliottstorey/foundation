@@ -73,7 +73,7 @@ func newServiceListCmd() *cobra.Command {
 				if len(mountPaths) > 0 {
 					volumeText = strings.Join(mountPaths, ", ")
 				}
-				rows = append(rows, []string{serviceName, source, status, domainText, volumeText})
+				rows = append(rows, []string{serviceName, source, ui.StatusText(status), domainText, volumeText})
 			}
 
 			ui.PrintTable([]string{"service", "source", "status", "domains", "volumes"}, rows)
@@ -90,7 +90,7 @@ func newServiceAddCmd() *cobra.Command {
 
 	command := &cobra.Command{
 		Use:   "add [name] [source]",
-		Short: "Add a Git repo or Docker image service",
+		Short: "Add a Git repo or container image as a service",
 		Args:  cobra.MaximumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			projectName, err := resolveProject()
@@ -107,9 +107,9 @@ func newServiceAddCmd() *cobra.Command {
 			switch len(args) {
 			case 0:
 				if !ui.IsInteractive() {
-					return fmt.Errorf("source (Git URL or Docker image) is required")
+					return fmt.Errorf("source (Git repo URL or container image) is required")
 				}
-				source, err = ui.PromptInput("Git URL or Docker image", "https://github.com/you/app.git", "")
+				source, err = ui.PromptInput("Git repo URL or container image", "https://github.com/you/app.git", "")
 				if err != nil {
 					return err
 				}
@@ -241,9 +241,9 @@ func newServiceAddCmd() *cobra.Command {
 	}
 
 	command.Flags().StringVar(&branch, "branch", "", "Git branch or ref")
-	command.Flags().IntVar(&port, "port", 0, "Internal container port")
-	command.Flags().StringArrayVarP(&envPairs, "env", "e", nil, "Environment variable KEY=VALUE")
-	command.Flags().StringArrayVarP(&volumePaths, "volume", "v", nil, "Mount a named volume at container path")
+	command.Flags().IntVar(&port, "port", 0, "Port the app listens on")
+	command.Flags().StringArrayVarP(&envPairs, "env", "e", nil, "Environment variable (KEY=VALUE)")
+	command.Flags().StringArrayVarP(&volumePaths, "volume", "v", nil, "Persistent data path")
 	return command
 }
 
@@ -390,7 +390,7 @@ func deployService(projectName string, serviceName string, service *docker.Servi
 func newServiceRestartCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "restart [service]",
-		Short: "Restart a service without rebuilding",
+		Short: "Restart a service",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			projectName, err := resolveProject()
@@ -413,7 +413,7 @@ func newServiceRestartCmd() *cobra.Command {
 func newServiceLogsCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "logs [service]",
-		Short: "Stream container logs",
+		Short: "Check live logs for a service",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			projectName, err := resolveProject()
@@ -436,7 +436,7 @@ func newServiceLogsCmd() *cobra.Command {
 func newServiceExecCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "exec [service] [cmd...]",
-		Short: "Run an interactive command inside a service container",
+		Short: "Open a shell or run a command in a service",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			projectName, err := resolveProject()
 			if err != nil {

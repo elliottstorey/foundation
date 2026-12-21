@@ -15,7 +15,7 @@ import (
 func newEnvCmd() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "env",
-		Short: "Manage service environment variables",
+		Short: "Manage environment variables",
 	}
 	command.AddCommand(
 		newEnvListCmd(),
@@ -64,7 +64,7 @@ func newEnvListCmd() *cobra.Command {
 func newEnvSetCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "set [service] [K=V ...]",
-		Short: "Set environment variables and roll out",
+		Short: "Set environment variables and redeploy",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			projectName, err := resolveProject()
 			if err != nil {
@@ -157,7 +157,7 @@ func newEnvSetCmd() *cobra.Command {
 func newEnvRemoveCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "rm [service] [K ...]",
-		Short: "Remove environment variables and roll out",
+		Short: "Remove environment variables and redeploy",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			projectName, err := resolveProject()
 			if err != nil {

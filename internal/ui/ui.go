@@ -10,10 +10,13 @@ import (
 )
 
 var (
-	headerStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("12"))
-	mutedStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
-	okStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("10"))
-	warnStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("11"))
+	BrandStyle   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("12"))
+	SectionStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("15"))
+	headerStyle  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("12"))
+	mutedStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
+	okStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("10"))
+	warnStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("11"))
+	errStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("9"))
 )
 
 func IsInteractive() bool {
@@ -28,20 +31,37 @@ func Info(message string) {
 	fmt.Println(message)
 }
 
+func Step(message string) {
+	fmt.Println(headerStyle.Render("›") + " " + message)
+}
+
 func Muted(message string) {
 	fmt.Println(mutedStyle.Render(message))
 }
 
 func Success(message string) {
-	fmt.Println(okStyle.Render(message))
+	fmt.Println(okStyle.Render("✓") + " " + message)
 }
 
 func Warn(message string) {
-	fmt.Println(warnStyle.Render(message))
+	fmt.Println(warnStyle.Render("!") + " " + message)
 }
 
 func Heading(title string) {
-	fmt.Println(headerStyle.Render(title))
+	fmt.Println(BrandStyle.Render(title))
+}
+
+func StatusText(status string) string {
+	switch strings.ToLower(status) {
+	case "running", "healthy":
+		return okStyle.Render("● " + status)
+	case "starting", "restarting", "empty":
+		return warnStyle.Render("● " + status)
+	case "stopped", "exited", "unhealthy", "error", "dead":
+		return errStyle.Render("● " + status)
+	default:
+		return mutedStyle.Render("○ " + status)
+	}
 }
 
 func PromptInput(title string, placeholder string, defaultValue string) (string, error) {
@@ -128,8 +148,9 @@ func PrintTable(headers []string, rows [][]string) {
 	}
 	for _, row := range rows {
 		for index, cell := range row {
-			if index < len(widths) && len(cell) > widths[index] {
-				widths[index] = len(cell)
+			width := lipgloss.Width(cell)
+			if index < len(widths) && width > widths[index] {
+				widths[index] = width
 			}
 		}
 	}
@@ -138,7 +159,7 @@ func PrintTable(headers []string, rows [][]string) {
 	for index, header := range headers {
 		headerParts = append(headerParts, fmt.Sprintf("%-*s", widths[index], strings.ToUpper(header)))
 	}
-	fmt.Println(headerStyle.Render(strings.Join(headerParts, "  ")))
+	fmt.Println(headerStyle.Render(strings.Join(headerParts, "   ")))
 
 	for _, row := range rows {
 		parts := make([]string, len(headers))
@@ -147,8 +168,12 @@ func PrintTable(headers []string, rows [][]string) {
 			if index < len(row) {
 				cell = row[index]
 			}
-			parts[index] = fmt.Sprintf("%-*s", widths[index], cell)
+			padding := widths[index] - lipgloss.Width(cell)
+			if padding < 0 {
+				padding = 0
+			}
+			parts[index] = cell + strings.Repeat(" ", padding)
 		}
-		fmt.Println(strings.Join(parts, "  "))
+		fmt.Println(strings.Join(parts, "   "))
 	}
 }

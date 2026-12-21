@@ -15,22 +15,23 @@ import (
 func newStatusCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
-		Short: "Show server metrics and project overview",
+		Short: "Check server health, projects, and services",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			metrics := sys.ReadMetrics()
 			ui.Heading(metrics.Hostname)
-			fmt.Printf("CPU: %.1f%%   RAM: %.1f / %.1f GB   Disk: %.1f / %.1f GB\n\n",
+			ui.Muted(fmt.Sprintf("CPU %.1f%%   ·   RAM %.1f / %.1f GB   ·   Disk %.1f / %.1f GB",
 				metrics.CPUPercent,
 				metrics.MemUsedGB, metrics.MemTotalGB,
 				metrics.DiskUsedGB, metrics.DiskTotalGB,
-			)
+			))
+			fmt.Println()
 
 			projects, err := paths.ListProjects()
 			if err != nil {
 				return err
 			}
 			if len(projects) == 0 {
-				ui.Muted("No projects yet. Run: foundation project create <name>")
+				ui.Muted("No projects yet. Create one with: foundation project create <name>")
 				return nil
 			}
 
@@ -38,12 +39,12 @@ func newStatusCmd() *cobra.Command {
 			for _, projectName := range projects {
 				compose, err := docker.LoadCompose(projectName)
 				if err != nil {
-					rows = append(rows, []string{projectName, "-", "error", "-"})
+					rows = append(rows, []string{projectName, "-", ui.StatusText("error"), "-"})
 					continue
 				}
 				serviceNames := compose.ServiceNames()
 				if len(serviceNames) == 0 {
-					rows = append(rows, []string{projectName, "-", "empty", "-"})
+					rows = append(rows, []string{projectName, "-", ui.StatusText("empty"), "-"})
 					continue
 				}
 				for _, serviceName := range serviceNames {
@@ -53,7 +54,7 @@ func newStatusCmd() *cobra.Command {
 					if len(domains) > 0 {
 						domainText = strings.Join(domains, ", ")
 					}
-					rows = append(rows, []string{projectName, serviceName, status, domainText})
+					rows = append(rows, []string{projectName, serviceName, ui.StatusText(status), domainText})
 				}
 			}
 

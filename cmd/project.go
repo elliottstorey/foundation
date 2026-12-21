@@ -34,7 +34,7 @@ func newProjectListCmd() *cobra.Command {
 				return err
 			}
 			if len(projects) == 0 {
-				ui.Muted("No projects yet.")
+				ui.Muted("No projects yet. Create one with: foundation project create <name>")
 				return nil
 			}
 

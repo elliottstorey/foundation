@@ -14,7 +14,7 @@ import (
 func newDomainCmd() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "domain",
-		Short: "Manage service domains",
+		Short: "Manage domains and automatic HTTPS",
 	}
 	command.AddCommand(
 		newDomainListCmd(),

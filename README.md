@@ -1,6 +1,6 @@
 # Foundation
 
-A simple CLI for deploying apps to your own server.
+Deploy apps to your own server from one simple CLI.
 
 Point it at your Linux server once, then deploy Git repos and containers, manage domains and environment variables, and check logs from anywhere. With automatic HTTPS, zero-downtime updates, and no config files in your projects.
 
@@ -20,8 +20,8 @@ go build -o foundation .
 
 ```bash
 # 1. Set up a fresh Linux server
-foundation init -s root@203.0.113.10
-export FOUNDATION_SERVER=root@203.0.113.10
+foundation init -s you@203.0.113.10
+export FOUNDATION_SERVER=you@203.0.113.10
 
 # 2. Create a project
 foundation project create myapp

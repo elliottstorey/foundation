@@ -13,7 +13,7 @@ import (
 func newVolumeCmd() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "volume",
-		Short: "Manage service named volumes",
+		Short: "Manage persistent volumes",
 	}
 	command.AddCommand(
 		newVolumeListCmd(),
@@ -60,7 +60,7 @@ func newVolumeListCmd() *cobra.Command {
 func newVolumeAddCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "add [service] [path]",
-		Short: "Mount a named volume on a service",
+		Short: "Attach persistent storage at a path",
 		Args:  cobra.MaximumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			projectName, err := resolveProject()
@@ -119,7 +119,7 @@ func newVolumeRemoveCmd() *cobra.Command {
 
 	command := &cobra.Command{
 		Use:   "rm [service] [path]",
-		Short: "Unmount a named volume from a service",
+		Short: "Detach persistent storage from a service",
 		Args:  cobra.MaximumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			projectName, err := resolveProject()
