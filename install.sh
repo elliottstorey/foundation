@@ -1,57 +1,38 @@
-#!/bin/bash
-set -euo pipefail
+#!/bin/sh
+set -eu
 
 REPO="elliottstorey/foundation"
-BIN_NAME="foundation"
 BIN_DIR="/usr/local/bin"
-SERVICE_NAME="foundation"
 
-URL=$(curl -s "https://api.github.com/repos/$REPO/releases/latest" | grep "browser_download_url" | cut -d '"' -f 4 | grep "/$BIN_NAME$" | head -n 1)
+OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
+RAW_ARCH="$(uname -m)"
 
-if [ -z "$URL" ]; then
-    echo "Error: Release not found."
-    exit 1
-fi
+case "$OS" in
+    linux|darwin) ;;
+    *) echo "Unsupported OS: $OS" >&2; exit 1 ;;
+esac
 
-curl -L -s -o "/tmp/$BIN_NAME" "$URL"
-chmod +x "/tmp/$BIN_NAME"
+case "$RAW_ARCH" in
+    x86_64|amd64) ARCH="amd64" ;;
+    aarch64|arm64) ARCH="arm64" ;;
+    *) echo "Unsupported architecture: $RAW_ARCH" >&2; exit 1 ;;
+esac
+
+ASSET="foundation-${OS}-${ARCH}"
+URL="https://github.com/${REPO}/releases/latest/download/${ASSET}"
+
+TMP_FILE="$(mktemp)"
+trap 'rm -f "$TMP_FILE"' EXIT
+
+echo "Downloading ${ASSET}..."
+curl -fsSL "$URL" -o "$TMP_FILE"
+chmod +x "$TMP_FILE"
 
 if [ -w "$BIN_DIR" ]; then
-    mv "/tmp/$BIN_NAME" "$BIN_DIR/$BIN_NAME"
+    mv "$TMP_FILE" "${BIN_DIR}/foundation"
 else
-    sudo mv "/tmp/$BIN_NAME" "$BIN_DIR/$BIN_NAME"
+    sudo mv "$TMP_FILE" "${BIN_DIR}/foundation"
 fi
 
-if command -v systemctl >/dev/null; then
-    cat <<EOF | sudo tee "/etc/systemd/system/$SERVICE_NAME.service" >/dev/null
-[Unit]
-Description=Foundation Auto-Updater
-After=network.target docker.service
-Requires=docker.service
-
-[Service]
-Type=oneshot
-ExecStart=$BIN_DIR/$BIN_NAME deploy
-User=root
-WorkingDirectory=/root
-StandardOutput=journal
-StandardError=journal
-EOF
-
-    cat <<EOF | sudo tee "/etc/systemd/system/$SERVICE_NAME.timer" >/dev/null
-[Unit]
-Description=Run Foundation every 5 minutes
-
-[Timer]
-OnUnitActiveSec=5m
-OnBootSec=1m
-
-[Install]
-WantedBy=timers.target
-EOF
-
-    sudo systemctl daemon-reload
-    sudo systemctl enable --now "$SERVICE_NAME.timer"
-fi
-
-echo "Foundation installed successfully. Try running foundation init."
+echo "Installed foundation to ${BIN_DIR}/foundation"
+echo "Run 'foundation init -s user@host' to bootstrap a VPS."

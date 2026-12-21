@@ -1,129 +1,58 @@
 # Foundation
 
-CLI tool for managing Docker services with automatic reverse proxying and SSL termination.
+Minimalist, self-hosted deployment CLI for Linux VPS servers. One Go binary runs on both your laptop (client) and your server (`/usr/local/bin/foundation`), with zero client config files and human-readable server state under `/srv/foundation/`.
 
 ## Install
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/elliottstorey/foundation/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/elliottstorey/foundation/main/install.sh | sh
 ```
 
 Or build from source:
 
 ```bash
-uv sync
-uv run pyinstaller --onefile src/foundation.py
+go build -o foundation .
 ```
 
-## Usage
+## Quick Start
 
-```console
-$ foundation [OPTIONS] COMMAND [ARGS]...
+```bash
+# 1. Bootstrap a fresh Linux VPS
+foundation init -s root@203.0.113.10
+export FOUNDATION_SERVER=root@203.0.113.10
+
+# 2. Explicitly create a project
+foundation project create myapp
+cd ~/code/myapp   # directory name matches "myapp", so -p is inferred
+
+# 3. Add a database (auto-mounts /var/lib/postgresql/data)
+foundation service add postgres:16-alpine -e POSTGRES_PASSWORD=secret
+
+# 4. Add a Git-backed app (builds with Dockerfile or Railpack)
+foundation service add https://github.com/you/api.git --branch main --port 8080
+
+# 5. Set env (rolls out immediately; PORT also updates Caddy) & attach a domain
+foundation env set api DATABASE_URL=postgres://postgres:secret@postgres:5432/postgres
+foundation domain add api api.example.com
+
+# 6. Operate
+foundation status
+foundation service ls
+foundation service logs api
+foundation service exec api
+foundation service deploy -p otherapp api
 ```
 
-**Options**:
+## Commands
 
-* `--install-completion`: Install completion for the current shell.
-* `--show-completion`: Show completion for the current shell, to copy it or customize the installation.
-* `--help`: Show this message and exit.
+Global flags: `-s, --server <host>` (or `FOUNDATION_SERVER`), `-p, --project <project>` (inferred from current directory if it exists on the server).
 
-**Commands**:
+- `foundation init [-s <host>] [--local] [-y]`
+- `foundation status`
+- `foundation project ls | create [project] | rm [project] [-y]`
+- `foundation service ls | add [name] [source] [--branch <ref>] [--port <n>] [-e K=V] [-v <path>] | deploy [service] | restart [service] | logs [service] | exec [service] [cmd...] | rm [service] [-y]`
+- `foundation env ls [service] | set [service] [K=V ...] | rm [service] [K ...]`
+- `foundation domain ls [service] | add [service] [host] | rm [service] [host]`
+- `foundation volume ls [service] | add [service] [path] | rm [service] [path] [-y]`
 
-* `init`: Install all dependencies and start the...
-* `status`: View the status, uptime, and URLs of all...
-* `create`: Add a new service from a Git repo or...
-* `delete`: Permanently remove a service and its...
-* `deploy`: Build and start services.
-
-## `foundation init`
-
-Install all dependencies and start the reverse proxy.
-
-**Usage**:
-
-```console
-$ foundation init [OPTIONS]
-```
-
-**Options**:
-
-* `--default-email TEXT`: Default email address used for Let&#x27;s Encrypt SSL registration.  [required]
-* `--help`: Show this message and exit.
-
-## `foundation status`
-
-View the status, uptime, and URLs of all services.
-
-**Usage**:
-
-```console
-$ foundation status [OPTIONS]
-```
-
-**Options**:
-
-* `--help`: Show this message and exit.
-
-## `foundation create`
-
-Add a new service from a Git repo or Docker image.
-
-**Usage**:
-
-```console
-$ foundation create [OPTIONS] NAME
-```
-
-**Arguments**:
-
-* `NAME`: Name of the service to create.  [required]
-
-**Options**:
-
-* `--repo, --image TEXT`: Git repository or Docker image.  [required]
-* `--domain TEXT`: The public domain name to proxy to this service.
-* `--internal-port INTEGER`: The internal container port to be proxied.
-* `--email TEXT`: Email address used for Let&#x27;s Encrypt SSL registration.
-* `-e, --env KEY=VALUE`: Environment variables to pass into the service container.
-* `-v, --volume VOLUME:PATH`: Volume mappings to pass into the service container.
-* `--restart [no|always|on-failure|unless-stopped]`: Restart policy for the service.  [default: unless-stopped]
-* `--gpu`: Enable NVIDIA GPU access for the service container.
-* `--help`: Show this message and exit.
-
-## `foundation delete`
-
-Permanently remove a service and its configuration.
-
-**Usage**:
-
-```console
-$ foundation delete [OPTIONS] NAME
-```
-
-**Arguments**:
-
-* `NAME`: Name of the service to delete.  [required]
-
-**Options**:
-
-* `--help`: Show this message and exit.
-
-## `foundation deploy`
-
-Build and start services. Use this to apply changes.
-
-**Usage**:
-
-```console
-$ foundation deploy [OPTIONS] [NAME]
-```
-
-**Arguments**:
-
-* `[NAME]`: Name of the service to deploy.
-
-**Options**:
-
-* `--report-success / --no-report-success`: [default: report-success]
-* `--help`: Show this message and exit.
-
+Missing arguments prompt interactively when running in a terminal.

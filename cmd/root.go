@@ -1,0 +1,266 @@
+package cmd
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/elliottstorey/foundation/internal/docker"
+	"github.com/elliottstorey/foundation/internal/paths"
+	"github.com/elliottstorey/foundation/internal/ssh"
+	"github.com/elliottstorey/foundation/internal/ui"
+	"github.com/spf13/cobra"
+)
+
+var (
+	version         = "dev"
+	serverFlag      string
+	projectFlag     string
+	inferredProject string
+)
+
+var rootCmd = &cobra.Command{
+	Use:           "foundation",
+	Short:         "Minimalist self-hosted deployment CLI",
+	Version:       version,
+	SilenceUsage:  true,
+	SilenceErrors: true,
+}
+
+func init() {
+	rootCmd.PersistentFlags().StringVarP(&serverFlag, "server", "s", "", "Remote server SSH host")
+	rootCmd.PersistentFlags().StringVarP(&projectFlag, "project", "p", "", "Project name")
+	rootCmd.PersistentFlags().StringVar(&inferredProject, "inferred-project", "", "Client working directory project hint")
+	_ = rootCmd.PersistentFlags().MarkHidden("inferred-project")
+
+	rootCmd.AddCommand(
+		newInitCmd(),
+		newStatusCmd(),
+		newProjectCmd(),
+		newServiceCmd(),
+		newEnvCmd(),
+		newDomainCmd(),
+		newVolumeCmd(),
+	)
+}
+
+func Execute() error {
+	rawArgs := os.Args[1:]
+	if shouldRouteRemote(rawArgs) {
+		serverHost, forwardArgs, err := extractServerAndForwardArgs(rawArgs)
+		if err != nil {
+			return err
+		}
+		if serverHost == "" {
+			serverHost = strings.TrimSpace(os.Getenv("FOUNDATION_SERVER"))
+		}
+
+		if serverHost != "" || !paths.ServerModeExists() {
+			if serverHost == "" {
+				serverHost, err = pickServerHost()
+				if err != nil {
+					return err
+				}
+			}
+			forwardArgs = attachInferredProject(forwardArgs)
+			return ssh.ForwardCommand(serverHost, forwardArgs)
+		}
+	}
+
+	return rootCmd.Execute()
+}
+
+func shouldRouteRemote(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	for _, arg := range args {
+		switch arg {
+		case "-h", "--help", "-v", "--version":
+			return false
+		}
+	}
+	firstCommand := findFirstCommand(args)
+	switch firstCommand {
+	case "", "init", "help", "completion":
+		return false
+	default:
+		return true
+	}
+}
+
+func findFirstCommand(args []string) string {
+	skipNext := false
+	for _, arg := range args {
+		if skipNext {
+			skipNext = false
+			continue
+		}
+		if arg == "-s" || arg == "--server" || arg == "-p" || arg == "--project" || arg == "--inferred-project" {
+			skipNext = true
+			continue
+		}
+		if strings.HasPrefix(arg, "-") {
+			continue
+		}
+		return arg
+	}
+	return ""
+}
+
+func extractServerAndForwardArgs(args []string) (string, []string, error) {
+	var serverHost string
+	var forwardArgs []string
+	afterDoubleDash := false
+
+	for index := 0; index < len(args); index++ {
+		arg := args[index]
+		if afterDoubleDash {
+			forwardArgs = append(forwardArgs, arg)
+			continue
+		}
+		if arg == "--" {
+			afterDoubleDash = true
+			forwardArgs = append(forwardArgs, arg)
+			continue
+		}
+		if arg == "-s" || arg == "--server" {
+			if index+1 >= len(args) {
+				return "", nil, fmt.Errorf("flag %s requires a host value", arg)
+			}
+			serverHost = args[index+1]
+			index++
+			continue
+		}
+		if strings.HasPrefix(arg, "--server=") {
+			serverHost = strings.TrimPrefix(arg, "--server=")
+			continue
+		}
+		if strings.HasPrefix(arg, "-s=") {
+			serverHost = strings.TrimPrefix(arg, "-s=")
+			continue
+		}
+		forwardArgs = append(forwardArgs, arg)
+	}
+	return serverHost, forwardArgs, nil
+}
+
+func attachInferredProject(args []string) []string {
+	firstCommand := findFirstCommand(args)
+	switch firstCommand {
+	case "service", "env", "domain", "volume":
+	default:
+		return args
+	}
+	if hasProjectFlag(args) {
+		return args
+	}
+	workingDir, err := os.Getwd()
+	if err != nil {
+		return args
+	}
+	candidate := paths.SanitizeName(filepath.Base(workingDir))
+	if candidate == "" {
+		return args
+	}
+	result := make([]string, 0, len(args)+2)
+	result = append(result, "--inferred-project", candidate)
+	result = append(result, args...)
+	return result
+}
+
+func hasProjectFlag(args []string) bool {
+	for _, arg := range args {
+		if arg == "--" {
+			return false
+		}
+		if arg == "-p" || arg == "--project" || strings.HasPrefix(arg, "--project=") || strings.HasPrefix(arg, "-p=") {
+			return true
+		}
+	}
+	return false
+}
+
+func pickServerHost() (string, error) {
+	hosts, err := ssh.ReadConfigHosts()
+	if err != nil {
+		return "", err
+	}
+	if len(hosts) == 0 || !ui.IsInteractive() {
+		return "", fmt.Errorf("No server specified. Pass -s <user@host> or set FOUNDATION_SERVER.")
+	}
+	return ui.PromptSelect("Select server", hosts)
+}
+
+func resolveProject() (string, error) {
+	if projectFlag != "" {
+		if !paths.ProjectExists(projectFlag) {
+			return "", fmt.Errorf("project %q does not exist (create it with: foundation project create %s)", projectFlag, projectFlag)
+		}
+		ui.Muted(fmt.Sprintf("Using project %q", projectFlag))
+		return projectFlag, nil
+	}
+
+	candidate := inferredProject
+	if candidate == "" {
+		workingDir, err := os.Getwd()
+		if err == nil {
+			candidate = paths.SanitizeName(filepath.Base(workingDir))
+		}
+	}
+	if candidate != "" && paths.ProjectExists(candidate) {
+		ui.Muted(fmt.Sprintf("Using project %q", candidate))
+		return candidate, nil
+	}
+
+	if ui.IsInteractive() {
+		projects, err := paths.ListProjects()
+		if err != nil {
+			return "", err
+		}
+		if len(projects) == 0 {
+			return "", fmt.Errorf("no projects found (create one with: foundation project create <name>)")
+		}
+		selected, err := ui.PromptSelect("Select project", projects)
+		if err != nil {
+			return "", err
+		}
+		ui.Muted(fmt.Sprintf("Using project %q", selected))
+		return selected, nil
+	}
+
+	if candidate != "" {
+		return "", fmt.Errorf("project %q does not exist. Pass -p <project> or run: foundation project create %s", candidate, candidate)
+	}
+	return "", fmt.Errorf("no project specified. Pass -p <project>")
+}
+
+func resolveService(projectName string, compose *docker.ComposeFile, args []string) (string, error) {
+	if len(args) > 0 {
+		serviceName := args[0]
+		if _, exists := compose.Services[serviceName]; !exists {
+			return "", fmt.Errorf("service %q not found in project %q", serviceName, projectName)
+		}
+		return serviceName, nil
+	}
+
+	names := compose.ServiceNames()
+	if len(names) == 0 {
+		return "", fmt.Errorf("project %q has no services", projectName)
+	}
+	if !ui.IsInteractive() {
+		return "", fmt.Errorf("service name is required")
+	}
+	return ui.PromptSelect(fmt.Sprintf("Select service in %s", projectName), names)
+}
+
+func confirmOrYes(prompt string, skipConfirm bool) (bool, error) {
+	if skipConfirm {
+		return true, nil
+	}
+	if !ui.IsInteractive() {
+		return false, fmt.Errorf("confirmation required in non-interactive mode (pass -y)")
+	}
+	return ui.PromptConfirm(prompt, false)
+}
