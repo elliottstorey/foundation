@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/elliottstorey/foundation/internal/ssh"
@@ -31,7 +32,7 @@ func newInitCmd() *cobra.Command {
 				host = strings.TrimSpace(os.Getenv("FOUNDATION_SERVER"))
 			}
 			if host == "" {
-				selectedHost, err := pickServerHost()
+				selectedHost, err := pickServerHost(false)
 				if err != nil {
 					return err
 				}
@@ -96,9 +97,30 @@ func runRemoteInit(host string) error {
 
 	fmt.Println()
 	ui.Success(fmt.Sprintf("%s is ready!", host))
-	ui.Muted("Tip: run this to target it by default:")
-	fmt.Printf("  export FOUNDATION_SERVER=%s\n", host)
+	printServerAliasTip(host)
 	return nil
+}
+
+func printServerAliasTip(host string) {
+	hosts, _ := ssh.ReadConfigHosts()
+	if slices.Contains(hosts, host) {
+		ui.Muted("Tip: set this to skip picking a server:")
+		fmt.Printf("  export FOUNDATION_SERVER=%s\n", host)
+		return
+	}
+
+	userPart, hostName, hasUser := strings.Cut(host, "@")
+	if !hasUser {
+		hostName = host
+	}
+	ui.Muted("Tip: add this to ~/.ssh/config, then set FOUNDATION_SERVER:")
+	fmt.Println("  Host prod")
+	fmt.Printf("    HostName %s\n", hostName)
+	if hasUser && userPart != "" {
+		fmt.Printf("    User %s\n", userPart)
+	}
+	fmt.Println()
+	fmt.Println("  export FOUNDATION_SERVER=prod")
 }
 
 func releaseDownloadURL(arch string) string {

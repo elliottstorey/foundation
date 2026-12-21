@@ -40,7 +40,7 @@ var rootCmd = &cobra.Command{
 
 func init() {
 	rootCmd.CompletionOptions.DisableDefaultCmd = true
-	rootCmd.PersistentFlags().StringVarP(&serverFlag, "server", "s", "", "Target server (user@host or SSH alias)")
+	rootCmd.PersistentFlags().StringVarP(&serverFlag, "server", "s", "", "SSH host alias from ~/.ssh/config (or user@host)")
 	rootCmd.PersistentFlags().StringVarP(&projectFlag, "project", "p", "", "Target project (inferred from current directory if it exists)")
 	rootCmd.PersistentFlags().StringVar(&inferredProject, "inferred-project", "", "Client working directory project hint")
 	_ = rootCmd.PersistentFlags().MarkHidden("inferred-project")
@@ -92,7 +92,7 @@ func Execute() error {
 
 		if serverHost != "" || !paths.ServerModeExists() {
 			if serverHost == "" {
-				serverHost, err = pickServerHost()
+				serverHost, err = pickServerHost(true)
 				if err != nil {
 					return err
 				}
@@ -216,9 +216,9 @@ func hasProjectFlag(args []string) bool {
 	return false
 }
 
-func pickServerHost() (string, error) {
+func pickServerHost(showTip bool) (string, error) {
 	if !ui.IsInteractive() {
-		return "", fmt.Errorf("no server specified. Pass -s <user@host> or set FOUNDATION_SERVER")
+		return "", fmt.Errorf("no server specified. Pass -s <host> or set FOUNDATION_SERVER")
 	}
 
 	hosts, err := ssh.ReadConfigHosts()
@@ -226,27 +226,32 @@ func pickServerHost() (string, error) {
 		return "", err
 	}
 
-	var chosen string
 	if len(hosts) > 0 {
 		options := append(hosts, manualServerOption)
-		chosen, err = ui.PromptSelect("Which server?", options)
+		chosen, err := ui.PromptSelect("Which server?", options)
 		if err != nil {
 			return "", err
 		}
 		if chosen != manualServerOption {
+			if showTip {
+				fmt.Fprintf(os.Stderr, "%s\n", ui.MutedString(fmt.Sprintf("Tip: export FOUNDATION_SERVER=%s", chosen)))
+			}
 			return chosen, nil
 		}
 	}
 
-	host, err := ui.PromptInput("Enter server (user@host or SSH alias)", "you@203.0.113.10", "")
+	host, err := ui.PromptInput("Enter server (SSH alias or user@host)", "prod", "")
 	if err != nil {
 		return "", err
 	}
 	if host == "" {
-		return "", fmt.Errorf("no server specified. Pass -s <user@host> or set FOUNDATION_SERVER")
+		return "", fmt.Errorf("no server specified. Pass -s <host> or set FOUNDATION_SERVER")
 	}
 	if strings.ContainsAny(host, " \t\n") || strings.HasPrefix(host, "-") {
-		return "", fmt.Errorf("invalid server %q: expected user@host or SSH alias", host)
+		return "", fmt.Errorf("invalid server %q: expected an SSH host alias or user@host", host)
+	}
+	if showTip {
+		fmt.Fprintf(os.Stderr, "%s\n", ui.MutedString("Tip: add a Host alias in ~/.ssh/config, then set FOUNDATION_SERVER=<alias>"))
 	}
 	return host, nil
 }

@@ -19,9 +19,9 @@ go build -o foundation .
 ## Quick Start
 
 ```bash
-# 1. Set up a fresh Linux server
-foundation init -s you@203.0.113.10
-export FOUNDATION_SERVER=you@203.0.113.10
+# 1. Add your server to ~/.ssh/config (e.g. "Host prod"), then set it up
+foundation init -s prod
+export FOUNDATION_SERVER=prod
 
 # 2. Create a project
 foundation project create myapp

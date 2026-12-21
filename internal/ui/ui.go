@@ -39,6 +39,10 @@ func Muted(message string) {
 	fmt.Println(mutedStyle.Render(message))
 }
 
+func MutedString(message string) string {
+	return mutedStyle.Render(message)
+}
+
 func Success(message string) {
 	fmt.Println(okStyle.Render("✓") + " " + message)
 }
