@@ -99,7 +99,7 @@ func RunOutput(host string, remoteCommand string) (string, error) {
 }
 
 func buildSSHArgs(host string, remoteCommand string, allocateTTY bool) []string {
-	args := []string{"-o", "ConnectTimeout=10"}
+	args := []string{"-o", "ConnectTimeout=10", "-o", "LogLevel=ERROR"}
 	if allocateTTY {
 		args = append(args, "-t")
 	}

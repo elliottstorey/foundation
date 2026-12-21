@@ -65,10 +65,12 @@ func runLocalInit(skipConfirm bool) error {
 		return nil
 	}
 
-	ui.Heading("Setting up Foundation")
+	ui.Heading(fmt.Sprintf("Setting up Foundation on %s", hostname))
+	fmt.Println()
 	if err := sys.BootstrapServer(); err != nil {
 		return err
 	}
+	fmt.Println()
 	ui.Success("Foundation is ready.")
 	return nil
 }
@@ -92,7 +94,7 @@ func runRemoteInit(host string) error {
 		ssh.ShellQuote(downloadURL),
 	)
 	if err := ssh.RunInteractive(host, installScript); err != nil {
-		return err
+		return ErrAlreadyReported
 	}
 
 	fmt.Println()

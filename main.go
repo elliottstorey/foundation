@@ -2,11 +2,11 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"os"
 
 	"github.com/charmbracelet/huh"
 	"github.com/elliottstorey/foundation/cmd"
+	"github.com/elliottstorey/foundation/internal/ui"
 )
 
 func main() {
@@ -14,7 +14,10 @@ func main() {
 		if errors.Is(err, huh.ErrUserAborted) {
 			os.Exit(130)
 		}
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		if errors.Is(err, cmd.ErrAlreadyReported) {
+			os.Exit(1)
+		}
+		ui.Fail(err.Error())
 		os.Exit(1)
 	}
 }

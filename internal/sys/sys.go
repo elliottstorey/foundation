@@ -2,12 +2,14 @@ package sys
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"strings"
 	"syscall"
 
 	"github.com/elliottstorey/foundation/internal/paths"
+	"github.com/elliottstorey/foundation/internal/ui"
 )
 
 const proxyComposeContent = `services:
@@ -68,11 +70,11 @@ WantedBy=timers.target
 `
 
 type HostMetrics struct {
-	Hostname  string
-	CPUPercent float64
-	MemUsedGB  float64
-	MemTotalGB float64
-	DiskUsedGB float64
+	Hostname    string
+	CPUPercent  float64
+	MemUsedGB   float64
+	MemTotalGB  float64
+	DiskUsedGB  float64
 	DiskTotalGB float64
 }
 
@@ -100,44 +102,52 @@ func BootstrapServer() error {
 
 func ensureDocker() error {
 	if _, err := exec.LookPath("docker"); err != nil {
-		if err := runShell("curl -fsSL https://get.docker.com | sh"); err != nil {
-			return fmt.Errorf("failed to install docker: %w", err)
+		ui.Step("Installing Docker...")
+		if err := runQuiet("curl -fsSL https://get.docker.com | sh"); err != nil {
+			return fmt.Errorf("failed to install Docker: %w", err)
 		}
+		if err := runQuiet("systemctl enable --now docker"); err != nil {
+			return fmt.Errorf("failed to start Docker: %w", err)
+		}
+		ui.Success("Docker installed")
+		return nil
 	}
-	return runShell("systemctl enable --now docker")
+	if err := runQuiet("systemctl enable --now docker"); err != nil {
+		return fmt.Errorf("failed to start Docker: %w", err)
+	}
+	ui.Success("Docker ready")
+	return nil
 }
 
 func ensureRailpack() error {
 	if _, err := exec.LookPath("railpack"); err == nil {
+		ui.Success("Builder ready")
 		return nil
 	}
-	if err := runShell("curl -sSL https://railpack.com/install.sh | sh"); err != nil {
-		return fmt.Errorf("failed to install railpack: %w", err)
+	ui.Step("Installing app builder...")
+	if err := runQuiet("curl -sSL https://railpack.com/install.sh | sh"); err != nil {
+		return fmt.Errorf("failed to install app builder: %w", err)
 	}
+	ui.Success("Builder installed")
 	return nil
 }
 
 func ensureUFW() error {
 	if _, err := exec.LookPath("ufw"); err != nil {
 		if _, aptErr := exec.LookPath("apt-get"); aptErr != nil {
-			fmt.Println("! ufw not found; please make sure only ports 22, 80, and 443 are open")
+			ui.Warn("Firewall tool (ufw) not found — make sure only ports 22, 80, and 443 are open")
 			return nil
 		}
-		if err := runShell("apt-get update -qq && apt-get install -y -qq ufw"); err != nil {
-			return fmt.Errorf("failed to install ufw: %w", err)
+		ui.Step("Installing firewall...")
+		if err := runQuiet("DEBIAN_FRONTEND=noninteractive apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ufw"); err != nil {
+			return fmt.Errorf("failed to install firewall: %w", err)
 		}
 	}
-	commands := []string{
-		"ufw allow 22/tcp",
-		"ufw allow 80/tcp",
-		"ufw allow 443/tcp",
-		"ufw --force enable",
+	script := "ufw allow 22/tcp && ufw allow 80/tcp && ufw allow 443/tcp && ufw --force enable"
+	if err := runQuiet(script); err != nil {
+		return fmt.Errorf("failed to configure firewall: %w", err)
 	}
-	for _, cmd := range commands {
-		if err := runShell(cmd); err != nil {
-			return fmt.Errorf("failed to configure firewall: %w", err)
-		}
-	}
+	ui.Success("Firewall configured (ports 22, 80, 443)")
 	return nil
 }
 
@@ -158,11 +168,77 @@ func ensureNetwork() error {
 	if err := check.Run(); err == nil {
 		return nil
 	}
-	return runStreaming("docker", "network", "create", paths.NetworkName)
+	return runQuiet("docker network create " + paths.NetworkName)
 }
 
 func ensureProxyStack() error {
-	return runStreaming("docker", "compose", "-f", paths.ProxyCompose, "up", "-d")
+	if !isFoundationProxyRunning() {
+		for _, port := range []int{80, 443} {
+			if err := checkPortFree(port); err != nil {
+				return err
+			}
+		}
+	}
+
+	ui.Step("Starting reverse proxy...")
+	if err := runQuiet(fmt.Sprintf("docker compose -f %s up -d --quiet-pull", paths.ProxyCompose)); err != nil {
+		return fmt.Errorf("failed to start reverse proxy: %w", err)
+	}
+	ui.Success("Reverse proxy running")
+	return nil
+}
+
+func isFoundationProxyRunning() bool {
+	output, err := exec.Command("docker", "compose", "-f", paths.ProxyCompose, "ps", "-q", "caddy").Output()
+	if err != nil {
+		return false
+	}
+	return strings.TrimSpace(string(output)) != ""
+}
+
+func checkPortFree(port int) error {
+	listener, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
+	if err == nil {
+		_ = listener.Close()
+		return nil
+	}
+
+	owner := identifyPortOwner(port)
+	if owner != "" {
+		return fmt.Errorf("port %d is already in use by %s. Stop it first, then re-run: foundation init", port, owner)
+	}
+	return fmt.Errorf("port %d is already in use. Free ports 80 and 443, then re-run: foundation init", port)
+}
+
+func identifyPortOwner(port int) string {
+	filter := fmt.Sprintf(":%d->", port)
+	output, err := exec.Command("docker", "ps", "--format", "{{.Names}} {{.Ports}}").Output()
+	if err == nil {
+		for _, line := range strings.Split(string(output), "\n") {
+			if strings.Contains(line, filter) {
+				fields := strings.Fields(line)
+				if len(fields) > 0 {
+					return fmt.Sprintf("container %q", fields[0])
+				}
+			}
+		}
+	}
+
+	ssOutput, err := exec.Command("ss", "-tlnp", fmt.Sprintf("sport = :%d", port)).Output()
+	if err == nil {
+		for _, line := range strings.Split(string(ssOutput), "\n") {
+			if strings.Contains(line, "users:") {
+				start := strings.Index(line, `(("`)
+				if start >= 0 {
+					rest := line[start+3:]
+					if end := strings.Index(rest, `"`); end > 0 {
+						return fmt.Sprintf("process %q", rest[:end])
+					}
+				}
+			}
+		}
+	}
+	return ""
 }
 
 func ensureSystemdTimer() error {
@@ -175,7 +251,11 @@ func ensureSystemdTimer() error {
 	if err := os.WriteFile("/etc/systemd/system/foundation-deploy.timer", []byte(systemdTimerContent), 0644); err != nil {
 		return err
 	}
-	return runShell("systemctl daemon-reload && systemctl enable --now foundation-deploy.timer")
+	if err := runQuiet("systemctl daemon-reload && systemctl enable --now foundation-deploy.timer"); err != nil {
+		return fmt.Errorf("failed to enable auto-deploy timer: %w", err)
+	}
+	ui.Success("Auto-deploy enabled (every 3m)")
+	return nil
 }
 
 func AcquireDeployLock() (*os.File, bool, error) {
@@ -213,16 +293,15 @@ func RemoteArch(arch string) (string, error) {
 	}
 }
 
-func runShell(script string) error {
+func runQuiet(script string) error {
 	command := exec.Command("sh", "-c", script)
-	command.Stdout = os.Stdout
-	command.Stderr = os.Stderr
-	return command.Run()
-}
-
-func runStreaming(name string, args ...string) error {
-	command := exec.Command(name, args...)
-	command.Stdout = os.Stdout
-	command.Stderr = os.Stderr
-	return command.Run()
+	output, err := command.CombinedOutput()
+	if err != nil {
+		details := strings.TrimSpace(string(output))
+		if details != "" {
+			return fmt.Errorf("%s", details)
+		}
+		return err
+	}
+	return nil
 }

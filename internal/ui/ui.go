@@ -10,13 +10,13 @@ import (
 )
 
 var (
-	BrandStyle   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("12"))
-	SectionStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("15"))
-	headerStyle  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("12"))
-	mutedStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
-	okStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("10"))
-	warnStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("11"))
-	errStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("9"))
+	BrandStyle   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.AdaptiveColor{Light: "#1D4ED8", Dark: "#60A5FA"})
+	SectionStyle = lipgloss.NewStyle().Bold(true)
+	headerStyle  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.AdaptiveColor{Light: "#1D4ED8", Dark: "#60A5FA"})
+	mutedStyle   = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "#6B7280", Dark: "#9CA3AF"})
+	okStyle      = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "#15803D", Dark: "#4ADE80"})
+	warnStyle    = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "#B45309", Dark: "#FBBF24"})
+	errStyle     = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "#B91C1C", Dark: "#F87171"})
 )
 
 func IsInteractive() bool {
@@ -49,6 +49,10 @@ func Success(message string) {
 
 func Warn(message string) {
 	fmt.Println(warnStyle.Render("!") + " " + message)
+}
+
+func Fail(message string) {
+	fmt.Fprintln(os.Stderr, errStyle.Render("✗")+" "+message)
 }
 
 func Heading(title string) {

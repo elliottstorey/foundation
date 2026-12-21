@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +13,8 @@ import (
 	"github.com/elliottstorey/foundation/internal/ui"
 	"github.com/spf13/cobra"
 )
+
+var ErrAlreadyReported = errors.New("already reported")
 
 const (
 	manualServerOption = "Enter another server..."
@@ -55,6 +58,7 @@ func init() {
 		newEnvCmd(),
 		newDomainCmd(),
 		newVolumeCmd(),
+		newCompletionCmd(),
 	)
 }
 
@@ -98,7 +102,10 @@ func Execute() error {
 				}
 			}
 			forwardArgs = attachInferredProject(forwardArgs)
-			return ssh.ForwardCommand(serverHost, forwardArgs)
+			if err := ssh.ForwardCommand(serverHost, forwardArgs); err != nil {
+				return ErrAlreadyReported
+			}
+			return nil
 		}
 	}
 
