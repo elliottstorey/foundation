@@ -161,12 +161,10 @@ func newServiceAddCmd() *cobra.Command {
 
 			if git.IsGitSource(source) {
 				repoDir := paths.ServiceRepoDir(projectName, serviceName)
-				keyPath := paths.ServiceDeployKey(projectName, serviceName)
-				cloneURL, err := cloneWithDeployKeyFallback(projectName, serviceName, source, branch, repoDir, keyPath)
-				if err != nil {
+				ui.Step(fmt.Sprintf("Cloning %s...", source))
+				if err := git.Clone(source, branch, repoDir); err != nil {
 					return err
 				}
-				service.Labels[docker.LabelSource] = cloneURL
 				sha, err := git.CurrentSHA(repoDir)
 				if err != nil {
 					return err
@@ -261,61 +259,6 @@ func resolveInitialPort(flagPort int, envPort string, detectedPort int) int {
 	return detectedPort
 }
 
-func cloneWithDeployKeyFallback(projectName string, serviceName string, source string, branch string, repoDir string, keyPath string) (string, error) {
-	ui.Step(fmt.Sprintf("Cloning %s...", source))
-	err := git.Clone(source, branch, repoDir, keyPath)
-	if err == nil {
-		return source, nil
-	}
-	if !git.IsAuthError(err) {
-		return "", fmt.Errorf("couldn't clone %s: %w", source, err)
-	}
-
-	sshURL, keysURL, isGitHub := git.GitHubRepoInfo(source)
-	targetURL := source
-	if isGitHub {
-		targetURL = sshURL
-	}
-
-	publicKey, keyErr := git.GenerateDeployKey(keyPath, fmt.Sprintf("foundation-%s-%s", projectName, serviceName))
-	if keyErr != nil {
-		return "", keyErr
-	}
-
-	fmt.Println()
-	ui.Warn("Couldn't access that repository (it may be private).")
-	if keysURL != "" {
-		ui.Info("Add this read-only deploy key on GitHub:")
-		fmt.Printf("  %s\n\n", keysURL)
-	} else {
-		ui.Info("Add this read-only deploy key to your Git host:")
-	}
-	fmt.Printf("  %s\n\n", publicKey)
-
-	if !ui.IsInteractive() {
-		return "", fmt.Errorf("add the deploy key above, then re-run: foundation service add %s %s", serviceName, targetURL)
-	}
-
-	for {
-		retry, promptErr := ui.PromptConfirm("Retry clone now?", true)
-		if promptErr != nil {
-			return "", promptErr
-		}
-		if !retry {
-			return "", fmt.Errorf("cancelled")
-		}
-		ui.Step(fmt.Sprintf("Cloning %s...", targetURL))
-		if err := git.Clone(targetURL, branch, repoDir, keyPath); err == nil {
-			return targetURL, nil
-		} else if git.IsAuthError(err) {
-			ui.Warn("Still couldn't access the repository. Make sure the deploy key was saved, then try again.")
-			continue
-		} else {
-			return "", fmt.Errorf("couldn't clone %s: %w", targetURL, err)
-		}
-	}
-}
-
 func newServiceDeployCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "deploy [service]",
@@ -401,9 +344,8 @@ func deployService(projectName string, serviceName string, service *docker.Servi
 
 	if git.IsGitSource(source) {
 		repoDir := paths.ServiceRepoDir(projectName, serviceName)
-		keyPath := paths.ServiceDeployKey(projectName, serviceName)
 		branch := service.Labels[docker.LabelBranch]
-		changed, sha, err := git.FetchAndCheckUpdate(repoDir, branch, keyPath)
+		changed, sha, err := git.FetchAndCheckUpdate(repoDir, branch)
 		if err != nil {
 			return false, err
 		}
@@ -553,9 +495,6 @@ func newServiceRemoveCmd() *cobra.Command {
 			_ = caddy.ValidateAndReload()
 			_ = os.Remove(paths.ServiceEnvFile(projectName, serviceName))
 			_ = os.RemoveAll(paths.ServiceRepoDir(projectName, serviceName))
-			keyPath := paths.ServiceDeployKey(projectName, serviceName)
-			_ = os.Remove(keyPath)
-			_ = os.Remove(keyPath + ".pub")
 
 			delete(compose.Services, serviceName)
 			for _, mount := range mounts {

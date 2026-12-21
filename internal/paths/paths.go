@@ -43,10 +43,6 @@ func ServiceRepoDir(projectName string, serviceName string) string {
 	return filepath.Join(ProjectDir(projectName), "repos", serviceName)
 }
 
-func ServiceDeployKey(projectName string, serviceName string) string {
-	return filepath.Join(ProjectDir(projectName), "keys", serviceName)
-}
-
 func ServiceAlias(projectName string, serviceName string) string {
 	return fmt.Sprintf("%s-%s", projectName, serviceName)
 }
