@@ -9,7 +9,12 @@ import (
 	"github.com/elliottstorey/foundation/internal/ui"
 )
 
-func ReadDomains(projectName string, serviceName string) ([]string, error) {
+type DomainEntry struct {
+	Host       string
+	RedirectTo string
+}
+
+func ReadEntries(projectName string, serviceName string) ([]DomainEntry, error) {
 	content, err := os.ReadFile(paths.ServiceCaddyFile(projectName, serviceName))
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -18,22 +23,74 @@ func ReadDomains(projectName string, serviceName string) ([]string, error) {
 		return nil, err
 	}
 
-	var domains []string
+	var entries []DomainEntry
+	var current *DomainEntry
+	braceDepth := 0
 	for _, line := range strings.Split(string(content), "\n") {
 		trimmed := strings.TrimSpace(line)
-		if strings.HasSuffix(trimmed, "{") && !strings.HasPrefix(trimmed, "reverse_proxy") {
-			host := strings.TrimSpace(strings.TrimSuffix(trimmed, "{"))
-			if host != "" {
-				domains = append(domains, host)
+		if current == nil {
+			if strings.HasSuffix(trimmed, "{") && !strings.HasPrefix(trimmed, "reverse_proxy") {
+				host := strings.TrimSpace(strings.TrimSuffix(trimmed, "{"))
+				if host != "" {
+					current = &DomainEntry{Host: host}
+					braceDepth = 1
+				}
 			}
+			continue
+		}
+
+		if strings.HasPrefix(trimmed, "redir ") {
+			fields := strings.Fields(trimmed)
+			if len(fields) >= 2 {
+				target := strings.TrimPrefix(fields[1], "https://")
+				target = strings.TrimPrefix(target, "http://")
+				target = strings.TrimSuffix(target, "{uri}")
+				target = strings.TrimSuffix(target, "/")
+				current.RedirectTo = target
+			}
+		}
+		if strings.HasSuffix(trimmed, "{") {
+			braceDepth++
+		}
+		if trimmed == "}" {
+			braceDepth--
+			if braceDepth == 0 {
+				entries = append(entries, *current)
+				current = nil
+			}
+		}
+	}
+	return entries, nil
+}
+
+func ReadDomains(projectName string, serviceName string) ([]string, error) {
+	entries, err := ReadEntries(projectName, serviceName)
+	if err != nil {
+		return nil, err
+	}
+	var domains []string
+	for _, entry := range entries {
+		if entry.RedirectTo == "" {
+			domains = append(domains, entry.Host)
+		} else {
+			domains = append(domains, entry.Host+" -> "+entry.RedirectTo)
 		}
 	}
 	return domains, nil
 }
 
-func WriteSite(projectName string, serviceName string, domains []string, port int) error {
+func HasProxyDomain(entries []DomainEntry) bool {
+	for _, entry := range entries {
+		if entry.RedirectTo == "" {
+			return true
+		}
+	}
+	return false
+}
+
+func WriteEntries(projectName string, serviceName string, entries []DomainEntry, port int) error {
 	filePath := paths.ServiceCaddyFile(projectName, serviceName)
-	if len(domains) == 0 {
+	if len(entries) == 0 {
 		err := os.Remove(filePath)
 		if os.IsNotExist(err) {
 			return nil
@@ -47,15 +104,19 @@ func WriteSite(projectName string, serviceName string, domains []string, port in
 
 	upstream := paths.ServiceAlias(projectName, serviceName) + ":" + itoa(port)
 	var builder strings.Builder
-	for index, domain := range domains {
+	for index, entry := range entries {
 		if index > 0 {
 			builder.WriteByte('\n')
 		}
-		builder.WriteString(domain + " {\n")
-		builder.WriteString("    reverse_proxy " + upstream + " {\n")
-		builder.WriteString("        lb_try_duration 5s\n")
-		builder.WriteString("        lb_try_interval 250ms\n")
-		builder.WriteString("    }\n")
+		builder.WriteString(entry.Host + " {\n")
+		if entry.RedirectTo != "" {
+			builder.WriteString("    redir https://" + entry.RedirectTo + "{uri} permanent\n")
+		} else {
+			builder.WriteString("    reverse_proxy " + upstream + " {\n")
+			builder.WriteString("        lb_try_duration 5s\n")
+			builder.WriteString("        lb_try_interval 250ms\n")
+			builder.WriteString("    }\n")
+		}
 		builder.WriteString("}\n")
 	}
 	return os.WriteFile(filePath, []byte(builder.String()), 0644)

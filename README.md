@@ -54,7 +54,7 @@ Global flags: `-s, --server <host>` (or `FOUNDATION_SERVER`), `-p, --project <pr
 - `foundation project ls | create [project] | rm [project] [-y]`
 - `foundation service ls | add [name] [source] [--branch <ref>] [--port <n>] [-e K=V] [-v <path>] | deploy [service] | restart [service] | logs [service] | exec [service] [cmd...] | rm [service] [-y]`
 - `foundation env ls [service] | set [service] [K=V ...] | rm [service] [K ...]`
-- `foundation domain ls [service] | add [service] [host] | rm [service] [host]`
+- `foundation domain ls [service] | add [service] [host] | redirect [service] [from] [to] | rm [service] [host]`
 - `foundation volume ls [service] | add [service] [path] | rm [service] [path] [-y]`
 
 Missing arguments prompt interactively when running in a terminal.

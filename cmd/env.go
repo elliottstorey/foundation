@@ -137,16 +137,16 @@ func newEnvSetCmd() *cobra.Command {
 					_ = envfile.Write(envPath, previousValues)
 					return err
 				}
-				domains, err := caddy.ReadDomains(projectName, serviceName)
+				entries, err := caddy.ReadEntries(projectName, serviceName)
 				if err != nil {
 					return err
 				}
-				if len(domains) > 0 {
-					if err := caddy.WriteSite(projectName, serviceName, domains, newPort); err != nil {
+				if len(entries) > 0 {
+					if err := caddy.WriteEntries(projectName, serviceName, entries, newPort); err != nil {
 						return err
 					}
 					if err := caddy.ValidateAndReload(); err != nil {
-						_ = caddy.WriteSite(projectName, serviceName, domains, previousPort)
+						_ = caddy.WriteEntries(projectName, serviceName, entries, previousPort)
 						if previousPort > 0 {
 							service.SetPort(previousPort)
 						} else {
