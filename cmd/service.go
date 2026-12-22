@@ -569,3 +569,118 @@ func newServiceRemoveCmd() *cobra.Command {
 	command.Flags().BoolVarP(&skipConfirm, "yes", "y", false, "Skip confirmation prompt (keeps volumes)")
 	return command
 }
+
+func newServiceRenameCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "rename [old] [new]",
+		Short: "Rename a service while keeping its data",
+		Args:  cobra.MaximumNArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			projectName, err := resolveProject()
+			if err != nil {
+				return err
+			}
+			compose, err := docker.LoadCompose(projectName)
+			if err != nil {
+				return err
+			}
+
+			oldName, err := resolveService(projectName, compose, args)
+			if err != nil {
+				return err
+			}
+
+			var newName string
+			if len(args) > 1 {
+				newName = args[1]
+			} else if ui.IsInteractive() {
+				newName, err = ui.PromptInput("New service name", "web", "")
+				if err != nil {
+					return err
+				}
+			} else {
+				return fmt.Errorf("new service name is required")
+			}
+
+			if err := paths.ValidateName("service", newName); err != nil {
+				return err
+			}
+			if newName == oldName {
+				ui.Muted(fmt.Sprintf("%q is already named %q.", oldName, newName))
+				return nil
+			}
+			if _, exists := compose.Services[newName]; exists {
+				return fmt.Errorf("service %q already exists in project %q", newName, projectName)
+			}
+
+			service := compose.Services[oldName]
+			ui.Step(fmt.Sprintf("Renaming %s to %s...", oldName, newName))
+
+			if err := docker.RemoveServiceContainer(projectName, oldName); err != nil {
+				ui.Warn(err.Error())
+			}
+
+			oldEnvPath := paths.ServiceEnvFile(projectName, oldName)
+			newEnvPath := paths.ServiceEnvFile(projectName, newName)
+			if _, err := os.Stat(oldEnvPath); err == nil {
+				if err := os.Rename(oldEnvPath, newEnvPath); err != nil {
+					return err
+				}
+			}
+			service.EnvFile = []string{".env." + newName}
+
+			oldRepoDir := paths.ServiceRepoDir(projectName, oldName)
+			newRepoDir := paths.ServiceRepoDir(projectName, newName)
+			if _, err := os.Stat(oldRepoDir); err == nil {
+				if err := os.Rename(oldRepoDir, newRepoDir); err != nil {
+					return err
+				}
+			}
+
+			oldLatest := fmt.Sprintf("foundation-%s-%s:latest", projectName, oldName)
+			if service.Image == oldLatest {
+				newLatest := fmt.Sprintf("foundation-%s-%s:latest", projectName, newName)
+				if err := docker.TagImage(oldLatest, newLatest); err != nil {
+					return err
+				}
+				service.Image = newLatest
+			}
+
+			delete(compose.Services, oldName)
+			compose.Services[newName] = service
+
+			if _, attached := service.Networks[paths.NetworkName]; attached {
+				compose.EnsureExternalNetwork(newName, projectName)
+			}
+
+			if err := docker.SaveCompose(projectName, compose); err != nil {
+				return err
+			}
+
+			entries, _ := caddy.ReadEntries(projectName, oldName)
+			if len(entries) > 0 {
+				if err := caddy.RemoveSite(projectName, oldName); err != nil {
+					return err
+				}
+				if err := caddy.WriteEntries(projectName, newName, entries, service.Port()); err != nil {
+					return err
+				}
+				if err := caddy.ValidateAndReload(); err != nil {
+					return err
+				}
+			}
+
+			ui.Step(fmt.Sprintf("Starting %s...", newName))
+			if err := docker.Rollout(projectName, newName, service); err != nil {
+				return err
+			}
+
+			ui.Success(fmt.Sprintf("Renamed %q to %q", oldName, newName))
+			if len(compose.Services) > 1 {
+				fmt.Println()
+				ui.Tip("if other services connect to this one, update their hostname:", fmt.Sprintf("%s → %s", oldName, newName))
+			}
+			return nil
+		},
+	}
+}

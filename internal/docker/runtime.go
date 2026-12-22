@@ -269,6 +269,13 @@ func RemoveVolume(volumeName string) error {
 	return nil
 }
 
+func TagImage(source string, target string) error {
+	if output, err := runCombined("docker", "tag", source, target); err != nil {
+		return ui.NewDetailedError(fmt.Sprintf("Couldn't retag image %s", source), "", output)
+	}
+	return nil
+}
+
 func ServiceStatus(projectName string, serviceName string) string {
 	ids, err := serviceAllContainerIDs(paths.ProjectCompose(projectName), serviceName)
 	if err != nil || len(ids) == 0 {

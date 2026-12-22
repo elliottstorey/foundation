@@ -57,6 +57,7 @@ Global flags: `-s, --server <host>` (or `FOUNDATION_SERVER`), `-p, --project <pr
 - `foundation restart [service]`
 - `foundation logs [service]`
 - `foundation exec [service] [cmd...]`
+- `foundation rename [old] [new]`
 - `foundation rm [service] [-y]`
 - `foundation project ls | create [project] | rm [project] [-y]`
 - `foundation env ls [service] | set [service] [K=V ...] | rm [service] [K ...]`

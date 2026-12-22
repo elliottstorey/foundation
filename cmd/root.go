@@ -60,6 +60,7 @@ func init() {
 		newServiceLogsCmd(),
 		newServiceExecCmd(),
 		newServiceRemoveCmd(),
+		newServiceRenameCmd(),
 		newProjectCmd(),
 		newEnvCmd(),
 		newDomainCmd(),
@@ -224,7 +225,7 @@ func extractServerAndForwardArgs(args []string) (string, []string, error) {
 func attachInferredProject(args []string) []string {
 	firstCommand := findFirstCommand(args)
 	switch firstCommand {
-	case "ls", "add", "deploy", "restart", "logs", "exec", "rm", "env", "domain", "volume":
+	case "ls", "add", "deploy", "restart", "logs", "exec", "rm", "rename", "env", "domain", "volume":
 	default:
 		return args
 	}
