@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -221,7 +222,6 @@ func newServiceAddCmd() *cobra.Command {
 				service.SetPort(resolvedPort)
 			}
 
-			var addedVolumes []string
 			mounted := make(map[string]bool)
 			for _, volumePath := range append(autoVolumes, volumePaths...) {
 				if volumePath == "" || mounted[volumePath] {
@@ -229,9 +229,6 @@ func newServiceAddCmd() *cobra.Command {
 				}
 				mounted[volumePath] = true
 				volumeName := paths.SanitizeVolumeName(projectName, serviceName, volumePath)
-				if _, exists := compose.Volumes[volumeName]; !exists {
-					addedVolumes = append(addedVolumes, volumeName)
-				}
 				compose.Volumes[volumeName] = nil
 				service.Volumes = append(service.Volumes, fmt.Sprintf("%s:%s", volumeName, volumePath))
 				ui.Muted(fmt.Sprintf("  Persistent storage: %s", volumePath))
@@ -255,15 +252,15 @@ func newServiceAddCmd() *cobra.Command {
 
 			ui.Step(fmt.Sprintf("Starting %s...", serviceName))
 			if err := docker.Rollout(projectName, serviceName, service); err != nil {
-				_ = docker.RemoveServiceContainer(projectName, serviceName)
-				delete(compose.Services, serviceName)
-				for _, volumeName := range addedVolumes {
-					delete(compose.Volumes, volumeName)
-				}
-				_ = docker.SaveCompose(projectName, compose)
-				_ = os.Remove(envPath)
-				if isGit {
-					_ = os.RemoveAll(repoDir)
+				nextHint := fmt.Sprintf("Kept %q so you don't have to rebuild — set env vars with `foundation env set %s KEY=VALUE` or remove with `foundation service rm %s`.", serviceName, serviceName, serviceName)
+				var detailed *ui.DetailedError
+				if errors.As(err, &detailed) {
+					if detailed.Hint != "" {
+						detailed.Hint += "\n  " + nextHint
+					} else {
+						detailed.Hint = nextHint
+					}
+					return detailed
 				}
 				return err
 			}
