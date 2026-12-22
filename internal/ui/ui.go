@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -17,7 +18,70 @@ var (
 	okStyle      = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "#15803D", Dark: "#4ADE80"})
 	warnStyle    = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "#B45309", Dark: "#FBBF24"})
 	errStyle     = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "#B91C1C", Dark: "#F87171"})
+	boxStyle     = lipgloss.NewStyle().
+			Border(lipgloss.RoundedBorder()).
+			BorderForeground(lipgloss.AdaptiveColor{Light: "#D1D5DB", Dark: "#4B5563"}).
+			Padding(0, 1).
+			MarginLeft(2)
 )
+
+type DetailedError struct {
+	Summary string
+	Hint    string
+	Details string
+}
+
+func (err *DetailedError) Error() string {
+	return err.Summary
+}
+
+func NewDetailedError(summary string, hint string, details string) error {
+	return &DetailedError{
+		Summary: strings.TrimSpace(summary),
+		Hint:    strings.TrimSpace(hint),
+		Details: strings.TrimSpace(details),
+	}
+}
+
+func ShowError(err error) {
+	var detailed *DetailedError
+	if !errors.As(err, &detailed) {
+		Fail(err.Error())
+		return
+	}
+
+	Fail(detailed.Summary)
+	if detailed.Hint != "" {
+		fmt.Fprintln(os.Stderr, "  "+mutedStyle.Render(detailed.Hint))
+	}
+	if detailed.Details == "" {
+		return
+	}
+
+	if IsInteractive() {
+		fmt.Fprintln(os.Stderr)
+		showDetails, promptErr := PromptConfirm("Show details?", false)
+		if promptErr != nil || !showDetails {
+			return
+		}
+		fmt.Fprintln(os.Stderr, boxStyle.Render(LastLines(detailed.Details, 40)))
+		return
+	}
+
+	fmt.Fprintln(os.Stderr, boxStyle.Render(LastLines(detailed.Details, 30)))
+}
+
+func LastLines(text string, maxLines int) string {
+	cleaned := strings.TrimSpace(text)
+	if cleaned == "" {
+		return ""
+	}
+	lines := strings.Split(cleaned, "\n")
+	if len(lines) <= maxLines {
+		return strings.Join(lines, "\n")
+	}
+	return "...\n" + strings.Join(lines[len(lines)-maxLines:], "\n")
+}
 
 func IsInteractive() bool {
 	info, err := os.Stdin.Stat()

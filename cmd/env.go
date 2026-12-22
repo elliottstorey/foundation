@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"maps"
 	"strconv"
 
 	"github.com/elliottstorey/foundation/internal/caddy"
@@ -104,8 +105,10 @@ func newEnvSetCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			previousValues := maps.Clone(values)
 
 			service := compose.Services[serviceName]
+			previousPort := service.Port()
 			portChanged := false
 			newPort := 0
 			for _, pair := range pairs {
@@ -131,6 +134,7 @@ func newEnvSetCmd() *cobra.Command {
 			if portChanged {
 				service.SetPort(newPort)
 				if err := docker.SaveCompose(projectName, compose); err != nil {
+					_ = envfile.Write(envPath, previousValues)
 					return err
 				}
 				domains, err := caddy.ReadDomains(projectName, serviceName)
@@ -142,12 +146,20 @@ func newEnvSetCmd() *cobra.Command {
 						return err
 					}
 					if err := caddy.ValidateAndReload(); err != nil {
+						_ = caddy.WriteSite(projectName, serviceName, domains, previousPort)
+						if previousPort > 0 {
+							service.SetPort(previousPort)
+						} else {
+							delete(service.Labels, docker.LabelPort)
+						}
+						_ = docker.SaveCompose(projectName, compose)
+						_ = envfile.Write(envPath, previousValues)
 						return err
 					}
 				}
 			}
 
-			ui.Info(fmt.Sprintf("Rolling out %s/%s...", projectName, serviceName))
+			ui.Step(fmt.Sprintf("Rolling out %s...", serviceName))
 			if err := docker.Rollout(projectName, serviceName, service); err != nil {
 				return err
 			}
@@ -190,27 +202,43 @@ func newEnvRemoveCmd() *cobra.Command {
 					ui.Muted(fmt.Sprintf("No environment variables set for %s/%s.", projectName, serviceName))
 					return nil
 				}
-				keysToRemove, err = ui.PromptMultiSelect("Select variables to remove", existingKeys)
+				keysToRemove, err = ui.PromptMultiSelect("Which variables?", existingKeys)
 				if err != nil {
 					return err
 				}
 				if len(keysToRemove) == 0 {
-					ui.Info("Cancelled.")
+					ui.Muted("Cancelled.")
 					return nil
 				}
 			} else {
 				return fmt.Errorf("at least one variable key is required")
 			}
 
+			service := compose.Services[serviceName]
+			portRemoved := false
 			for _, key := range keysToRemove {
 				delete(values, key)
+				if key == "PORT" {
+					portRemoved = true
+				}
 			}
 			if err := envfile.Write(envPath, values); err != nil {
 				return err
 			}
 
-			ui.Info(fmt.Sprintf("Rolling out %s/%s...", projectName, serviceName))
-			if err := docker.Rollout(projectName, serviceName, compose.Services[serviceName]); err != nil {
+			if portRemoved {
+				if domains, _ := caddy.ReadDomains(projectName, serviceName); len(domains) > 0 {
+					ui.Warn("Removed PORT, but a domain is still attached. Update it with: foundation env set " + serviceName + " PORT=<port>")
+				} else {
+					delete(service.Labels, docker.LabelPort)
+					if err := docker.SaveCompose(projectName, compose); err != nil {
+						return err
+					}
+				}
+			}
+
+			ui.Step(fmt.Sprintf("Rolling out %s...", serviceName))
+			if err := docker.Rollout(projectName, serviceName, service); err != nil {
 				return err
 			}
 			ui.Success(fmt.Sprintf("Removed %d variable(s) from %s/%s", len(keysToRemove), projectName, serviceName))

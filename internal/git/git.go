@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/elliottstorey/foundation/internal/paths"
+	"github.com/elliottstorey/foundation/internal/ui"
 )
 
 func IsGitSource(source string) bool {
@@ -54,15 +55,23 @@ func Clone(repoURL string, branch string, destinationDir string) error {
 		args = append(args, "--branch", branch)
 	}
 	args = append(args, repoURL, destinationDir)
-	_, err := runOutputWithEnv(gitEnv(), "git", args...)
-	if err != nil && isAuthError(err) {
-		return fmt.Errorf("couldn't access %s — make sure the server's SSH key (~/.ssh) has access (test with: ssh -T git@github.com) and use the git@... URL for private repos", repoURL)
+	_, err := runCaptured(gitEnv(), "git", args...)
+	if err != nil {
+		details := err.Error()
+		if isAuthError(details) {
+			return ui.NewDetailedError(
+				fmt.Sprintf("Couldn't access %s", repoURL),
+				"Make sure your server's SSH key (~/.ssh) has access (test with: ssh -T git@github.com) and use the git@... URL for private repos.",
+				details,
+			)
+		}
+		return ui.NewDetailedError(fmt.Sprintf("Couldn't clone %s", repoURL), "", details)
 	}
-	return err
+	return nil
 }
 
 func CurrentSHA(repoDir string) (string, error) {
-	return runOutput("git", "-C", repoDir, "rev-parse", "--short", "HEAD")
+	return runCaptured(nil, "git", "-C", repoDir, "rev-parse", "--short", "HEAD")
 }
 
 func FetchAndCheckUpdate(repoDir string, branch string) (bool, string, error) {
@@ -70,15 +79,15 @@ func FetchAndCheckUpdate(repoDir string, branch string) (bool, string, error) {
 	if branch != "" {
 		fetchArgs = append(fetchArgs, branch)
 	}
-	if _, err := runOutputWithEnv(gitEnv(), "git", fetchArgs...); err != nil {
-		return false, "", err
+	if _, err := runCaptured(gitEnv(), "git", fetchArgs...); err != nil {
+		return false, "", ui.NewDetailedError("Couldn't check for repository updates", "", err.Error())
 	}
 
-	localSHA, err := runOutput("git", "-C", repoDir, "rev-parse", "HEAD")
+	localSHA, err := runCaptured(nil, "git", "-C", repoDir, "rev-parse", "HEAD")
 	if err != nil {
 		return false, "", err
 	}
-	remoteSHA, err := runOutput("git", "-C", repoDir, "rev-parse", "FETCH_HEAD")
+	remoteSHA, err := runCaptured(nil, "git", "-C", repoDir, "rev-parse", "FETCH_HEAD")
 	if err != nil {
 		return false, "", err
 	}
@@ -86,7 +95,7 @@ func FetchAndCheckUpdate(repoDir string, branch string) (bool, string, error) {
 		return false, shortSHA(localSHA), nil
 	}
 
-	if _, err := runOutput("git", "-C", repoDir, "reset", "--hard", "FETCH_HEAD"); err != nil {
+	if _, err := runCaptured(nil, "git", "-C", repoDir, "reset", "--hard", "FETCH_HEAD"); err != nil {
 		return false, "", err
 	}
 	return true, shortSHA(remoteSHA), nil
@@ -99,18 +108,36 @@ func BuildImage(repoDir string, projectName string, serviceName string, sha stri
 	dockerfilePath := filepath.Join(repoDir, "Dockerfile")
 	if _, err := os.Stat(dockerfilePath); err == nil {
 		args := []string{"build", "-t", taggedImage, "-t", latestTag, repoDir}
-		if err := runStreaming("docker", args, nil); err != nil {
-			return "", false, err
+		if output, err := runCombined(nil, "docker", args...); err != nil {
+			return "", false, ui.NewDetailedError(
+				fmt.Sprintf("Build failed for %s", serviceName),
+				"Check your Dockerfile and try again.",
+				output,
+			)
 		}
 		return latestTag, false, nil
 	}
 
-	buildEnv := append(os.Environ(), "BUILDKIT_HOST=docker-container://"+paths.BuildkitName)
-	args := []string{"build", repoDir, "--name", taggedImage}
-	if err := runStreaming("railpack", args, buildEnv); err != nil {
+	if err := os.MkdirAll(paths.TempDir, 0700); err != nil {
 		return "", true, err
 	}
-	if _, err := runOutput("docker", "tag", taggedImage, latestTag); err != nil {
+	buildEnv := append(os.Environ(),
+		"BUILDKIT_HOST=docker-container://"+paths.BuildkitName,
+		"TMPDIR="+paths.TempDir,
+	)
+	args := []string{"build", repoDir, "--name", taggedImage}
+	if output, err := runCombined(buildEnv, "railpack", args...); err != nil {
+		hint := "If your app needs custom setup, add a Dockerfile at the repo root."
+		if strings.Contains(strings.ToLower(output), "permission denied") {
+			hint = "The app builder hit a permission error. Re-run `foundation init` to reset permissions."
+		}
+		return "", true, ui.NewDetailedError(
+			fmt.Sprintf("Build failed for %s", serviceName),
+			hint,
+			output,
+		)
+	}
+	if _, err := runCaptured(nil, "docker", "tag", taggedImage, latestTag); err != nil {
 		return "", true, err
 	}
 	return latestTag, true, nil
@@ -123,12 +150,12 @@ func gitEnv() []string {
 	)
 }
 
-func isAuthError(err error) bool {
-	message := strings.ToLower(err.Error())
-	return strings.Contains(message, "permission denied") ||
-		strings.Contains(message, "could not read username") ||
-		strings.Contains(message, "authentication failed") ||
-		strings.Contains(message, "terminal prompts disabled")
+func isAuthError(message string) bool {
+	lower := strings.ToLower(message)
+	return strings.Contains(lower, "permission denied") ||
+		strings.Contains(lower, "could not read username") ||
+		strings.Contains(lower, "authentication failed") ||
+		strings.Contains(lower, "terminal prompts disabled")
 }
 
 func shortSHA(sha string) string {
@@ -138,21 +165,7 @@ func shortSHA(sha string) string {
 	return sha
 }
 
-func runStreaming(name string, args []string, env []string) error {
-	command := exec.Command(name, args...)
-	command.Stdout = os.Stdout
-	command.Stderr = os.Stderr
-	if env != nil {
-		command.Env = env
-	}
-	return command.Run()
-}
-
-func runOutput(name string, args ...string) (string, error) {
-	return runOutputWithEnv(nil, name, args...)
-}
-
-func runOutputWithEnv(env []string, name string, args ...string) (string, error) {
+func runCaptured(env []string, name string, args ...string) (string, error) {
 	command := exec.Command(name, args...)
 	if env != nil {
 		command.Env = env
@@ -169,4 +182,13 @@ func runOutputWithEnv(env []string, name string, args ...string) (string, error)
 		return "", err
 	}
 	return strings.TrimSpace(stdout.String()), nil
+}
+
+func runCombined(env []string, name string, args ...string) (string, error) {
+	command := exec.Command(name, args...)
+	if env != nil {
+		command.Env = env
+	}
+	output, err := command.CombinedOutput()
+	return strings.TrimSpace(string(output)), err
 }

@@ -1,12 +1,12 @@
 package caddy
 
 import (
-	"fmt"
 	"os"
 	"os/exec"
 	"strings"
 
 	"github.com/elliottstorey/foundation/internal/paths"
+	"github.com/elliottstorey/foundation/internal/ui"
 )
 
 func ReadDomains(projectName string, serviceName string) ([]string, error) {
@@ -45,14 +45,14 @@ func WriteSite(projectName string, serviceName string, domains []string, port in
 		return err
 	}
 
-	upstream := fmt.Sprintf("%s:%d", paths.ServiceAlias(projectName, serviceName), port)
+	upstream := paths.ServiceAlias(projectName, serviceName) + ":" + itoa(port)
 	var builder strings.Builder
 	for index, domain := range domains {
 		if index > 0 {
 			builder.WriteByte('\n')
 		}
-		fmt.Fprintf(&builder, "%s {\n", domain)
-		fmt.Fprintf(&builder, "    reverse_proxy %s {\n", upstream)
+		builder.WriteString(domain + " {\n")
+		builder.WriteString("    reverse_proxy " + upstream + " {\n")
 		builder.WriteString("        lb_try_duration 5s\n")
 		builder.WriteString("        lb_try_interval 250ms\n")
 		builder.WriteString("    }\n")
@@ -76,7 +76,11 @@ func ValidateAndReload() error {
 		"caddy", "validate", "--config", "/etc/caddy/Caddyfile",
 	)
 	if output, err := validateCommand.CombinedOutput(); err != nil {
-		return fmt.Errorf("caddy validate failed: %s", strings.TrimSpace(string(output)))
+		return ui.NewDetailedError(
+			"Couldn't update HTTPS routing",
+			"Check that the domain is valid and the reverse proxy is running.",
+			string(output),
+		)
 	}
 
 	reloadCommand := exec.Command(
@@ -85,19 +89,25 @@ func ValidateAndReload() error {
 		"caddy", "reload", "--config", "/etc/caddy/Caddyfile",
 	)
 	if output, err := reloadCommand.CombinedOutput(); err != nil {
-		return fmt.Errorf("caddy reload failed: %s", strings.TrimSpace(string(output)))
+		return ui.NewDetailedError(
+			"Couldn't reload HTTPS routing",
+			"Check that the reverse proxy is running.",
+			string(output),
+		)
 	}
 	return nil
 }
 
-func FormatSiteConfig(projectName string, serviceName string, domains []string, port int) string {
-	upstream := fmt.Sprintf("%s:%d", paths.ServiceAlias(projectName, serviceName), port)
-	var builder strings.Builder
-	for index, domain := range domains {
-		if index > 0 {
-			builder.WriteByte('\n')
-		}
-		fmt.Fprintf(&builder, "%s {\n    reverse_proxy %s {\n        lb_try_duration 5s\n        lb_try_interval 250ms\n    }\n}\n", domain, upstream)
+func itoa(value int) string {
+	if value == 0 {
+		return "0"
 	}
-	return builder.String()
+	var digits [20]byte
+	position := len(digits)
+	for value > 0 {
+		position--
+		digits[position] = byte('0' + value%10)
+		value /= 10
+	}
+	return string(digits[position:])
 }

@@ -121,6 +121,7 @@ func newDomainAddCmd() *cobra.Command {
 				return nil
 			}
 
+			ui.Step(fmt.Sprintf("Attaching %s...", host))
 			_, alreadyAttached := service.Networks[paths.NetworkName]
 			if !alreadyAttached {
 				compose.EnsureExternalNetwork(serviceName, projectName)
@@ -128,6 +129,8 @@ func newDomainAddCmd() *cobra.Command {
 					return err
 				}
 				if err := docker.Rollout(projectName, serviceName, service); err != nil {
+					compose.RemoveExternalNetwork(serviceName)
+					_ = docker.SaveCompose(projectName, compose)
 					return err
 				}
 			}
@@ -135,10 +138,18 @@ func newDomainAddCmd() *cobra.Command {
 			previousDomains := slices.Clone(domains)
 			domains = append(domains, host)
 			if err := caddy.WriteSite(projectName, serviceName, domains, port); err != nil {
+				if !alreadyAttached {
+					compose.RemoveExternalNetwork(serviceName)
+					_ = docker.SaveCompose(projectName, compose)
+				}
 				return err
 			}
 			if err := caddy.ValidateAndReload(); err != nil {
 				_ = caddy.WriteSite(projectName, serviceName, previousDomains, port)
+				if !alreadyAttached {
+					compose.RemoveExternalNetwork(serviceName)
+					_ = docker.SaveCompose(projectName, compose)
+				}
 				return err
 			}
 
@@ -180,25 +191,29 @@ func newDomainRemoveCmd() *cobra.Command {
 			if len(args) > 1 {
 				host = args[1]
 			} else if ui.IsInteractive() {
-				host, err = ui.PromptSelect("Select domain to remove", domains)
+				host, err = ui.PromptSelect("Which domain?", domains)
 				if err != nil {
 					return err
 				}
 			} else {
 				return fmt.Errorf("domain host is required")
 			}
+			host = normalizeDomainHost(host)
 
 			index := slices.Index(domains, host)
 			if index < 0 {
 				return fmt.Errorf("domain %q not found on %s/%s", host, projectName, serviceName)
 			}
 
+			ui.Step(fmt.Sprintf("Removing %s...", host))
+			previousDomains := slices.Clone(domains)
 			remaining := slices.Delete(domains, index, index+1)
 			service := compose.Services[serviceName]
 			if err := caddy.WriteSite(projectName, serviceName, remaining, service.Port()); err != nil {
 				return err
 			}
 			if err := caddy.ValidateAndReload(); err != nil {
+				_ = caddy.WriteSite(projectName, serviceName, previousDomains, service.Port())
 				return err
 			}
 
@@ -206,6 +221,9 @@ func newDomainRemoveCmd() *cobra.Command {
 				compose.RemoveExternalNetwork(serviceName)
 				if err := docker.SaveCompose(projectName, compose); err != nil {
 					return err
+				}
+				if err := docker.Rollout(projectName, serviceName, service); err != nil {
+					ui.Warn(err.Error())
 				}
 			}
 

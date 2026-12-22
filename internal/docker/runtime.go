@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/elliottstorey/foundation/internal/paths"
+	"github.com/elliottstorey/foundation/internal/ui"
 )
 
 type ImageInfo struct {
@@ -21,19 +22,22 @@ type ImageInfo struct {
 	Port    int
 }
 
-type ContainerState struct {
-	ID     string
-	Status string
-	Health string
-}
-
 func PullImage(image string) error {
-	return runStreaming("docker", "pull", image)
+	if output, err := runCombined("docker", "pull", image); err != nil {
+		return ui.NewDetailedError(
+			fmt.Sprintf("Couldn't pull %s", image),
+			"Check that the image name and tag exist.",
+			output,
+		)
+	}
+	return nil
 }
 
 func PullImageQuiet(image string) error {
-	_, err := runOutput("docker", "pull", "--quiet", image)
-	return err
+	if output, err := runCombined("docker", "pull", "--quiet", image); err != nil {
+		return ui.NewDetailedError(fmt.Sprintf("Couldn't check updates for %s", image), "", output)
+	}
+	return nil
 }
 
 func InspectImage(image string) (ImageInfo, error) {
@@ -50,7 +54,7 @@ func InspectImage(image string) (ImageInfo, error) {
 		} `json:"Config"`
 	}
 	if err := json.Unmarshal([]byte(raw), &parsed); err != nil || len(parsed) == 0 {
-		return ImageInfo{}, fmt.Errorf("failed to inspect image %s", image)
+		return ImageInfo{}, fmt.Errorf("couldn't inspect image %s", image)
 	}
 
 	var volumes []string
@@ -86,11 +90,26 @@ func Rollout(projectName string, serviceName string, service *ServiceConfig) err
 	existingIDs, _ := serviceContainerIDs(composePath, serviceName)
 
 	if len(service.Volumes) > 0 || len(existingIDs) == 0 {
-		return runStreaming("docker", "compose", "-f", composePath, "up", "-d", "--force-recreate", "--no-deps", serviceName)
+		if output, err := runCombined("docker", "compose", "-f", composePath, "up", "-d", "--force-recreate", "--no-deps", serviceName); err != nil {
+			return ui.NewDetailedError(fmt.Sprintf("Couldn't start %s", serviceName), "", output)
+		}
+		startedIDs, _ := serviceContainerIDs(composePath, serviceName)
+		if len(startedIDs) == 0 {
+			return ui.NewDetailedError(fmt.Sprintf("%s failed to start", serviceName), "", "")
+		}
+		if err := waitForReady(startedIDs[0], service.Port(), 60*time.Second); err != nil {
+			logs := containerLogs(startedIDs[0], 25)
+			return ui.NewDetailedError(
+				fmt.Sprintf("%s failed to start", serviceName),
+				err.Error(),
+				logs,
+			)
+		}
+		return nil
 	}
 
-	if err := runStreaming("docker", "compose", "-f", composePath, "up", "-d", "--scale", serviceName+"=2", "--no-recreate", "--no-deps", serviceName); err != nil {
-		return err
+	if output, err := runCombined("docker", "compose", "-f", composePath, "up", "-d", "--scale", serviceName+"=2", "--no-recreate", "--no-deps", serviceName); err != nil {
+		return ui.NewDetailedError(fmt.Sprintf("Couldn't roll out %s", serviceName), "", output)
 	}
 
 	updatedIDs, err := serviceContainerIDs(composePath, serviceName)
@@ -112,11 +131,16 @@ func Rollout(projectName string, serviceName string, service *ServiceConfig) err
 
 	for _, newID := range newIDs {
 		if err := waitForReady(newID, service.Port(), 60*time.Second); err != nil {
+			logs := containerLogs(newID, 25)
 			for _, failedID := range newIDs {
 				_, _ = runOutput("docker", "stop", "-t", "5", failedID)
 				_, _ = runOutput("docker", "rm", failedID)
 			}
-			return fmt.Errorf("new container failed readiness check (kept old container running): %w", err)
+			return ui.NewDetailedError(
+				fmt.Sprintf("New version of %s failed to start", serviceName),
+				fmt.Sprintf("Kept the previous version running (%s).", err.Error()),
+				logs,
+			)
 		}
 	}
 
@@ -128,11 +152,17 @@ func Rollout(projectName string, serviceName string, service *ServiceConfig) err
 }
 
 func Restart(projectName string, serviceName string) error {
-	return runStreaming("docker", "compose", "-f", paths.ProjectCompose(projectName), "restart", serviceName)
+	if output, err := runCombined("docker", "compose", "-f", paths.ProjectCompose(projectName), "restart", serviceName); err != nil {
+		return ui.NewDetailedError(fmt.Sprintf("Couldn't restart %s", serviceName), "", output)
+	}
+	return nil
 }
 
 func Logs(projectName string, serviceName string) error {
-	return runStreaming("docker", "compose", "-f", paths.ProjectCompose(projectName), "logs", "-f", "--tail", "100", serviceName)
+	command := exec.Command("docker", "compose", "-f", paths.ProjectCompose(projectName), "logs", "-f", "--tail", "100", serviceName)
+	command.Stdout = os.Stdout
+	command.Stderr = os.Stderr
+	return command.Run()
 }
 
 func Exec(projectName string, serviceName string, commandArgs []string) error {
@@ -150,17 +180,24 @@ func Exec(projectName string, serviceName string, commandArgs []string) error {
 }
 
 func StopProject(projectName string) error {
-	return runStreaming("docker", "compose", "-f", paths.ProjectCompose(projectName), "down")
+	if output, err := runCombined("docker", "compose", "-f", paths.ProjectCompose(projectName), "down"); err != nil {
+		return ui.NewDetailedError(fmt.Sprintf("Couldn't stop project %s", projectName), "", output)
+	}
+	return nil
 }
 
 func RemoveServiceContainer(projectName string, serviceName string) error {
-	composePath := paths.ProjectCompose(projectName)
-	return runStreaming("docker", "compose", "-f", composePath, "rm", "-s", "-f", serviceName)
+	if output, err := runCombined("docker", "compose", "-f", paths.ProjectCompose(projectName), "rm", "-s", "-f", serviceName); err != nil {
+		return ui.NewDetailedError(fmt.Sprintf("Couldn't stop %s", serviceName), "", output)
+	}
+	return nil
 }
 
 func RemoveVolume(volumeName string) error {
-	_, err := runOutput("docker", "volume", "rm", volumeName)
-	return err
+	if output, err := runCombined("docker", "volume", "rm", volumeName); err != nil {
+		return ui.NewDetailedError(fmt.Sprintf("Couldn't delete volume %s", volumeName), "", output)
+	}
+	return nil
 }
 
 func ServiceStatus(projectName string, serviceName string) string {
@@ -199,6 +236,11 @@ func serviceContainerIDs(composePath string, serviceName string) ([]string, erro
 	return strings.Fields(raw), nil
 }
 
+func containerLogs(containerID string, tail int) string {
+	output, _ := runCombined("docker", "logs", "--tail", strconv.Itoa(tail), containerID)
+	return output
+}
+
 func waitForReady(containerID string, port int, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	runningSince := time.Time{}
@@ -220,13 +262,13 @@ func waitForReady(containerID string, port int, timeout time.Duration) error {
 		}
 
 		if !running {
-			return fmt.Errorf("container exited during startup")
+			return fmt.Errorf("It exited during startup.")
 		}
 		if health == "healthy" {
 			return nil
 		}
 		if health == "unhealthy" {
-			return fmt.Errorf("container reported unhealthy")
+			return fmt.Errorf("Its health check failed.")
 		}
 		if health == "" {
 			if port > 0 && ipList != "" {
@@ -248,14 +290,7 @@ func waitForReady(containerID string, port int, timeout time.Duration) error {
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
-	return fmt.Errorf("timed out after %s waiting for container to become ready", timeout)
-}
-
-func runStreaming(name string, args ...string) error {
-	command := exec.Command(name, args...)
-	command.Stdout = os.Stdout
-	command.Stderr = os.Stderr
-	return command.Run()
+	return fmt.Errorf("Timed out waiting for it to respond on port %d.", port)
 }
 
 func runOutput(name string, args ...string) (string, error) {
@@ -272,4 +307,10 @@ func runOutput(name string, args ...string) (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(stdout.String()), nil
+}
+
+func runCombined(name string, args ...string) (string, error) {
+	command := exec.Command(name, args...)
+	output, err := command.CombinedOutput()
+	return strings.TrimSpace(string(output)), err
 }

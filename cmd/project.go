@@ -42,7 +42,7 @@ func newProjectListCmd() *cobra.Command {
 			for _, projectName := range projects {
 				compose, err := docker.LoadCompose(projectName)
 				if err != nil {
-					rows = append(rows, []string{projectName, "error"})
+					rows = append(rows, []string{projectName, ui.StatusText("error")})
 					continue
 				}
 				serviceNames := compose.ServiceNames()
@@ -53,7 +53,7 @@ func newProjectListCmd() *cobra.Command {
 						healthyCount++
 					}
 				}
-				rows = append(rows, []string{projectName, fmt.Sprintf("%d/%d", healthyCount, len(serviceNames))})
+				rows = append(rows, []string{projectName, fmt.Sprintf("%d/%d running", healthyCount, len(serviceNames))})
 			}
 
 			ui.PrintTable([]string{"project", "services"}, rows)
@@ -114,10 +114,11 @@ func newProjectRemoveCmd() *cobra.Command {
 				return err
 			}
 			if !confirmed {
-				ui.Info("Cancelled.")
+				ui.Muted("Cancelled.")
 				return nil
 			}
 
+			ui.Step(fmt.Sprintf("Removing project %q...", projectName))
 			compose, _ := docker.LoadCompose(projectName)
 			var volumeNames []string
 			if compose != nil {
@@ -129,18 +130,22 @@ func newProjectRemoveCmd() *cobra.Command {
 				}
 			}
 
-			_ = docker.StopProject(projectName)
-			_ = caddy.ValidateAndReload()
+			if err := docker.StopProject(projectName); err != nil {
+				ui.Warn(err.Error())
+			}
+			if err := caddy.ValidateAndReload(); err != nil {
+				ui.Warn(err.Error())
+			}
 			if err := os.RemoveAll(paths.ProjectDir(projectName)); err != nil {
 				return err
 			}
 
 			if len(volumeNames) > 0 && ui.IsInteractive() && !skipConfirm {
-				deleteVolumes, err := ui.PromptConfirm(fmt.Sprintf("Also delete %d named volume(s) for %q?", len(volumeNames), projectName), false)
+				deleteVolumes, err := ui.PromptConfirm(fmt.Sprintf("Also delete %d persistent volume(s) for %q?", len(volumeNames), projectName), false)
 				if err == nil && deleteVolumes {
 					for _, volumeName := range volumeNames {
 						if err := docker.RemoveVolume(volumeName); err != nil {
-							ui.Warn(fmt.Sprintf("Could not remove volume %s: %v", volumeName, err))
+							ui.Warn(fmt.Sprintf("Couldn't remove volume %s", volumeName))
 						}
 					}
 				}
@@ -168,10 +173,10 @@ func resolveProjectFromArg(args []string) (string, error) {
 		return "", err
 	}
 	if len(projects) == 0 {
-		return "", fmt.Errorf("no projects found")
+		return "", fmt.Errorf("no projects yet")
 	}
 	if !ui.IsInteractive() {
 		return "", fmt.Errorf("project name is required")
 	}
-	return ui.PromptSelect("Select project", projects)
+	return ui.PromptSelect("Which project?", projects)
 }

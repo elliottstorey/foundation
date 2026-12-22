@@ -17,7 +17,7 @@ func main() {
 		if errors.Is(err, cmd.ErrAlreadyReported) {
 			os.Exit(1)
 		}
-		ui.Fail(err.Error())
+		ui.ShowError(err)
 		os.Exit(1)
 	}
 }

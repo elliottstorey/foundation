@@ -2,7 +2,6 @@ package ssh
 
 import (
 	"bufio"
-	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -84,19 +83,6 @@ func RunInteractive(host string, remoteCommand string) error {
 	command.Stdout = os.Stdout
 	command.Stderr = os.Stderr
 	return command.Run()
-}
-
-func RunOutput(host string, remoteCommand string) (string, error) {
-	sshArgs := buildSSHArgs(host, remoteCommand, false)
-	command := exec.Command("ssh", sshArgs...)
-	var stdout bytes.Buffer
-	command.Stdin = os.Stdin
-	command.Stdout = &stdout
-	command.Stderr = os.Stderr
-	if err := command.Run(); err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(stdout.String()), nil
 }
 
 func buildSSHArgs(host string, remoteCommand string, allocateTTY bool) []string {

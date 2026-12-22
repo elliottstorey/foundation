@@ -27,7 +27,7 @@ func newVolumeCmd() *cobra.Command {
 func newVolumeListCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "ls [service]",
-		Short: "List mounted volumes for a service",
+		Short: "List persistent volumes for a service",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			projectName, err := resolveProject()
@@ -45,7 +45,7 @@ func newVolumeListCmd() *cobra.Command {
 
 			mounts := compose.Services[serviceName].VolumeMounts()
 			if len(mounts) == 0 {
-				ui.Muted(fmt.Sprintf("No volumes mounted on %s/%s.", projectName, serviceName))
+				ui.Muted(fmt.Sprintf("No persistent volumes on %s/%s.", projectName, serviceName))
 				return nil
 			}
 			var rows [][]string
@@ -81,18 +81,18 @@ func newVolumeAddCmd() *cobra.Command {
 			if len(args) > 1 {
 				containerPath = args[1]
 			} else if ui.IsInteractive() {
-				containerPath, err = ui.PromptInput("Container mount path", "/data", "")
+				containerPath, err = ui.PromptInput("Persistent storage path", "/data", "")
 				if err != nil {
 					return err
 				}
 			} else {
-				return fmt.Errorf("mount path is required")
+				return fmt.Errorf("storage path is required")
 			}
 			if containerPath == "" {
-				return fmt.Errorf("mount path is required")
+				return fmt.Errorf("storage path is required")
 			}
 			if !strings.HasPrefix(containerPath, "/") {
-				return fmt.Errorf("mount path %q must be absolute (e.g. /data)", containerPath)
+				return fmt.Errorf("storage path %q must be absolute (e.g. /data)", containerPath)
 			}
 
 			service := compose.Services[serviceName]
@@ -102,6 +102,7 @@ func newVolumeAddCmd() *cobra.Command {
 				}
 			}
 
+			ui.Step(fmt.Sprintf("Attaching %s to %s...", containerPath, serviceName))
 			volumeName := paths.SanitizeVolumeName(projectName, serviceName, containerPath)
 			compose.Volumes[volumeName] = nil
 			service.Volumes = append(service.Volumes, fmt.Sprintf("%s:%s", volumeName, containerPath))
@@ -112,7 +113,7 @@ func newVolumeAddCmd() *cobra.Command {
 				return err
 			}
 
-			ui.Success(fmt.Sprintf("Mounted %s -> %s on %s/%s", volumeName, containerPath, projectName, serviceName))
+			ui.Success(fmt.Sprintf("Attached %s on %s/%s", containerPath, projectName, serviceName))
 			return nil
 		},
 	}
@@ -142,7 +143,7 @@ func newVolumeRemoveCmd() *cobra.Command {
 			service := compose.Services[serviceName]
 			mounts := service.VolumeMounts()
 			if len(mounts) == 0 {
-				ui.Muted(fmt.Sprintf("No volumes mounted on %s/%s.", projectName, serviceName))
+				ui.Muted(fmt.Sprintf("No persistent volumes on %s/%s.", projectName, serviceName))
 				return nil
 			}
 
@@ -154,12 +155,12 @@ func newVolumeRemoveCmd() *cobra.Command {
 				for _, mount := range mounts {
 					options = append(options, mount.ContainerPath)
 				}
-				containerPath, err = ui.PromptSelect("Select volume path to unmount", options)
+				containerPath, err = ui.PromptSelect("Which path?", options)
 				if err != nil {
 					return err
 				}
 			} else {
-				return fmt.Errorf("mount path is required")
+				return fmt.Errorf("storage path is required")
 			}
 
 			targetIndex := -1
@@ -170,9 +171,10 @@ func newVolumeRemoveCmd() *cobra.Command {
 				}
 			}
 			if targetIndex < 0 {
-				return fmt.Errorf("volume path %q not found on %s/%s", containerPath, projectName, serviceName)
+				return fmt.Errorf("storage path %q not found on %s/%s", containerPath, projectName, serviceName)
 			}
 
+			ui.Step(fmt.Sprintf("Detaching %s from %s...", containerPath, serviceName))
 			volumeName := mounts[targetIndex].Name
 			entry := fmt.Sprintf("%s:%s", volumeName, containerPath)
 			service.Volumes = slices.DeleteFunc(service.Volumes, func(item string) bool {
@@ -188,7 +190,7 @@ func newVolumeRemoveCmd() *cobra.Command {
 			}
 
 			if ui.IsInteractive() && !skipConfirm {
-				deleteVolume, err := ui.PromptConfirm(fmt.Sprintf("Also delete Docker volume %q permanently?", volumeName), false)
+				deleteVolume, err := ui.PromptConfirm(fmt.Sprintf("Also delete persistent volume %q permanently?", volumeName), false)
 				if err == nil && deleteVolume {
 					if err := docker.RemoveVolume(volumeName); err != nil {
 						return err
@@ -196,7 +198,7 @@ func newVolumeRemoveCmd() *cobra.Command {
 				}
 			}
 
-			ui.Success(fmt.Sprintf("Unmounted %s from %s/%s", containerPath, projectName, serviceName))
+			ui.Success(fmt.Sprintf("Detached %s from %s/%s", containerPath, projectName, serviceName))
 			return nil
 		},
 	}

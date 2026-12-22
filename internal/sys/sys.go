@@ -111,29 +111,26 @@ func ensureOwnerPermissions(user string) error {
 	if user == "" || user == "root" {
 		return nil
 	}
-	if err := runQuiet(fmt.Sprintf("usermod -aG docker %s", user)); err != nil {
-		return fmt.Errorf("failed to grant %s access to Docker: %w", user, err)
+	if err := runQuiet("Couldn't grant Docker access", fmt.Sprintf("usermod -aG docker %s", user)); err != nil {
+		return err
 	}
-	if err := runQuiet(fmt.Sprintf("chown -R %s:%s %s", user, user, paths.RootDir)); err != nil {
-		return fmt.Errorf("failed to set directory ownership for %s: %w", user, err)
-	}
-	return nil
+	return runQuiet("Couldn't set directory ownership", fmt.Sprintf("chown -R %s:%s %s", user, user, paths.RootDir))
 }
 
 func ensureDocker() error {
 	if _, err := exec.LookPath("docker"); err != nil {
 		ui.Step("Installing Docker...")
-		if err := runQuiet("curl -fsSL https://get.docker.com | sh"); err != nil {
-			return fmt.Errorf("failed to install Docker: %w", err)
+		if err := runQuiet("Couldn't install Docker", "curl -fsSL https://get.docker.com | sh"); err != nil {
+			return err
 		}
-		if err := runQuiet("systemctl enable --now docker"); err != nil {
-			return fmt.Errorf("failed to start Docker: %w", err)
+		if err := runQuiet("Couldn't start Docker", "systemctl enable --now docker"); err != nil {
+			return err
 		}
 		ui.Success("Docker installed")
 		return nil
 	}
-	if err := runQuiet("systemctl enable --now docker"); err != nil {
-		return fmt.Errorf("failed to start Docker: %w", err)
+	if err := runQuiet("Couldn't start Docker", "systemctl enable --now docker"); err != nil {
+		return err
 	}
 	ui.Success("Docker ready")
 	return nil
@@ -141,14 +138,14 @@ func ensureDocker() error {
 
 func ensureRailpack() error {
 	if _, err := exec.LookPath("railpack"); err == nil {
-		ui.Success("Builder ready")
+		ui.Success("App builder ready")
 		return nil
 	}
 	ui.Step("Installing app builder...")
-	if err := runQuiet("curl -sSL https://railpack.com/install.sh | sh"); err != nil {
-		return fmt.Errorf("failed to install app builder: %w", err)
+	if err := runQuiet("Couldn't install app builder", "curl -sSL https://railpack.com/install.sh | sh"); err != nil {
+		return err
 	}
-	ui.Success("Builder installed")
+	ui.Success("App builder installed")
 	return nil
 }
 
@@ -159,13 +156,13 @@ func ensureUFW() error {
 			return nil
 		}
 		ui.Step("Installing firewall...")
-		if err := runQuiet("DEBIAN_FRONTEND=noninteractive apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ufw"); err != nil {
-			return fmt.Errorf("failed to install firewall: %w", err)
+		if err := runQuiet("Couldn't install firewall", "DEBIAN_FRONTEND=noninteractive apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ufw"); err != nil {
+			return err
 		}
 	}
 	script := "ufw allow 22/tcp && ufw allow 80/tcp && ufw allow 443/tcp && ufw --force enable"
-	if err := runQuiet(script); err != nil {
-		return fmt.Errorf("failed to configure firewall: %w", err)
+	if err := runQuiet("Couldn't configure firewall", script); err != nil {
+		return err
 	}
 	ui.Success("Firewall configured (ports 22, 80, 443)")
 	return nil
@@ -176,6 +173,9 @@ func ensureFilesystem() error {
 		if err := os.MkdirAll(dir, 0755); err != nil {
 			return err
 		}
+	}
+	if err := os.MkdirAll(paths.TempDir, 0700); err != nil {
+		return err
 	}
 	if err := os.WriteFile(paths.ProxyCaddyfile, []byte(caddyfileContent), 0644); err != nil {
 		return err
@@ -188,7 +188,7 @@ func ensureNetwork() error {
 	if err := check.Run(); err == nil {
 		return nil
 	}
-	return runQuiet("docker network create " + paths.NetworkName)
+	return runQuiet("Couldn't create proxy network", "docker network create "+paths.NetworkName)
 }
 
 func ensureProxyStack() error {
@@ -201,8 +201,8 @@ func ensureProxyStack() error {
 	}
 
 	ui.Step("Starting reverse proxy...")
-	if err := runQuiet(fmt.Sprintf("docker compose -f %s up -d --quiet-pull", paths.ProxyCompose)); err != nil {
-		return fmt.Errorf("failed to start reverse proxy: %w", err)
+	if err := runQuiet("Couldn't start reverse proxy", fmt.Sprintf("docker compose -f %s up -d --quiet-pull", paths.ProxyCompose)); err != nil {
+		return err
 	}
 	ui.Success("Reverse proxy running")
 	return nil
@@ -272,8 +272,8 @@ func ensureSystemdTimer(serviceUser string) error {
 	if err := os.WriteFile("/etc/systemd/system/foundation-deploy.timer", []byte(systemdTimerContent), 0644); err != nil {
 		return err
 	}
-	if err := runQuiet("systemctl daemon-reload && systemctl enable --now foundation-deploy.timer"); err != nil {
-		return fmt.Errorf("failed to enable auto-deploy timer: %w", err)
+	if err := runQuiet("Couldn't enable auto-deploy timer", "systemctl daemon-reload && systemctl enable --now foundation-deploy.timer"); err != nil {
+		return err
 	}
 	ui.Success("Auto-deploy enabled (every 3m)")
 	return nil
@@ -303,26 +303,11 @@ func ReleaseDeployLock(file *os.File) {
 	_ = file.Close()
 }
 
-func RemoteArch(arch string) (string, error) {
-	switch strings.TrimSpace(arch) {
-	case "x86_64", "amd64":
-		return "amd64", nil
-	case "aarch64", "arm64":
-		return "arm64", nil
-	default:
-		return "", fmt.Errorf("unsupported architecture: %s", arch)
-	}
-}
-
-func runQuiet(script string) error {
+func runQuiet(summary string, script string) error {
 	command := exec.Command("sh", "-c", script)
 	output, err := command.CombinedOutput()
 	if err != nil {
-		details := strings.TrimSpace(string(output))
-		if details != "" {
-			return fmt.Errorf("%s", details)
-		}
-		return err
+		return ui.NewDetailedError(summary, "", string(output))
 	}
 	return nil
 }

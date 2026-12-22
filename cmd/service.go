@@ -48,7 +48,7 @@ func newServiceListCmd() *cobra.Command {
 			}
 			names := compose.ServiceNames()
 			if len(names) == 0 {
-				ui.Muted(fmt.Sprintf("No services in %q yet.", projectName))
+				ui.Muted(fmt.Sprintf("No services in %q yet. Add one with: foundation service add", projectName))
 				return nil
 			}
 
@@ -109,7 +109,7 @@ func newServiceAddCmd() *cobra.Command {
 				if !ui.IsInteractive() {
 					return fmt.Errorf("source (Git repo URL or container image) is required")
 				}
-				source, err = ui.PromptInput("Git repo URL or container image", "https://github.com/you/app.git", "")
+				source, err = ui.PromptInput("Git repo URL or container image", "git@github.com:you/app.git", "")
 				if err != nil {
 					return err
 				}
@@ -158,22 +158,30 @@ func newServiceAddCmd() *cobra.Command {
 
 			detectedPort := 0
 			var autoVolumes []string
+			repoDir := paths.ServiceRepoDir(projectName, serviceName)
+			isGit := git.IsGitSource(source)
 
-			if git.IsGitSource(source) {
-				repoDir := paths.ServiceRepoDir(projectName, serviceName)
+			if isGit {
 				ui.Step(fmt.Sprintf("Cloning %s...", source))
 				if err := git.Clone(source, branch, repoDir); err != nil {
+					_ = os.RemoveAll(repoDir)
 					return err
 				}
 				sha, err := git.CurrentSHA(repoDir)
 				if err != nil {
+					_ = os.RemoveAll(repoDir)
 					return err
 				}
-				ui.Step(fmt.Sprintf("Building %s/%s (%s)...", projectName, serviceName, sha))
+				ui.Success(fmt.Sprintf("Cloned %s (%s)", serviceName, sha))
+
+				ui.Step(fmt.Sprintf("Building %s...", serviceName))
 				imageTag, usedRailpack, err := git.BuildImage(repoDir, projectName, serviceName, sha)
 				if err != nil {
+					_ = os.RemoveAll(repoDir)
 					return err
 				}
+				ui.Success(fmt.Sprintf("Built %s", serviceName))
+
 				service.Image = imageTag
 				service.Labels[docker.LabelSHA] = sha
 				if branch != "" {
@@ -197,6 +205,8 @@ func newServiceAddCmd() *cobra.Command {
 				if err := docker.PullImage(source); err != nil {
 					return err
 				}
+				ui.Success(fmt.Sprintf("Pulled %s", source))
+
 				info, err := docker.InspectImage(source)
 				if err != nil {
 					return err
@@ -211,6 +221,7 @@ func newServiceAddCmd() *cobra.Command {
 				service.SetPort(resolvedPort)
 			}
 
+			var addedVolumes []string
 			mounted := make(map[string]bool)
 			for _, volumePath := range append(autoVolumes, volumePaths...) {
 				if volumePath == "" || mounted[volumePath] {
@@ -218,24 +229,55 @@ func newServiceAddCmd() *cobra.Command {
 				}
 				mounted[volumePath] = true
 				volumeName := paths.SanitizeVolumeName(projectName, serviceName, volumePath)
+				if _, exists := compose.Volumes[volumeName]; !exists {
+					addedVolumes = append(addedVolumes, volumeName)
+				}
 				compose.Volumes[volumeName] = nil
 				service.Volumes = append(service.Volumes, fmt.Sprintf("%s:%s", volumeName, volumePath))
-				ui.Muted(fmt.Sprintf("Mounted volume %s -> %s", volumeName, volumePath))
+				ui.Muted(fmt.Sprintf("  Persistent storage: %s", volumePath))
 			}
 
-			if err := envfile.Write(paths.ServiceEnvFile(projectName, serviceName), envValues); err != nil {
+			envPath := paths.ServiceEnvFile(projectName, serviceName)
+			if err := envfile.Write(envPath, envValues); err != nil {
+				if isGit {
+					_ = os.RemoveAll(repoDir)
+				}
 				return err
 			}
 			compose.Services[serviceName] = service
 			if err := docker.SaveCompose(projectName, compose); err != nil {
+				_ = os.Remove(envPath)
+				if isGit {
+					_ = os.RemoveAll(repoDir)
+				}
 				return err
 			}
 
-			ui.Step(fmt.Sprintf("Starting %s/%s...", projectName, serviceName))
+			ui.Step(fmt.Sprintf("Starting %s...", serviceName))
 			if err := docker.Rollout(projectName, serviceName, service); err != nil {
+				_ = docker.RemoveServiceContainer(projectName, serviceName)
+				delete(compose.Services, serviceName)
+				for _, volumeName := range addedVolumes {
+					delete(compose.Volumes, volumeName)
+				}
+				_ = docker.SaveCompose(projectName, compose)
+				_ = os.Remove(envPath)
+				if isGit {
+					_ = os.RemoveAll(repoDir)
+				}
 				return err
 			}
-			ui.Success(fmt.Sprintf("Added service %q to %q", serviceName, projectName))
+
+			if resolvedPort > 0 {
+				ui.Success(fmt.Sprintf("Started %s on port %d", serviceName, resolvedPort))
+			} else {
+				ui.Success(fmt.Sprintf("Started %s", serviceName))
+			}
+			fmt.Println()
+			ui.Success(fmt.Sprintf("Added %q to project %q", serviceName, projectName))
+			if resolvedPort > 0 {
+				ui.Muted(fmt.Sprintf("  Next: attach a domain with `foundation domain add %s app.example.com`", serviceName))
+			}
 			return nil
 		},
 	}
@@ -322,6 +364,9 @@ func deployProject(projectName string, targetService string) error {
 		service := compose.Services[serviceName]
 		updated, err := deployService(projectName, serviceName, service)
 		if err != nil {
+			if targetService != "" {
+				return err
+			}
 			ui.Warn(fmt.Sprintf("[%s/%s] %v", projectName, serviceName, err))
 			continue
 		}
@@ -353,17 +398,18 @@ func deployService(projectName string, serviceName string, service *docker.Servi
 			ui.Muted(fmt.Sprintf("[%s/%s] up to date (%s)", projectName, serviceName, sha))
 			return false, nil
 		}
-		ui.Step(fmt.Sprintf("[%s/%s] rebuilding (%s)...", projectName, serviceName, sha))
+		ui.Step(fmt.Sprintf("Building %s/%s (%s)...", projectName, serviceName, sha))
 		imageTag, _, err := git.BuildImage(repoDir, projectName, serviceName, sha)
 		if err != nil {
 			return false, err
 		}
 		service.Image = imageTag
 		service.Labels[docker.LabelSHA] = sha
+		ui.Step(fmt.Sprintf("Rolling out %s/%s...", projectName, serviceName))
 		if err := docker.Rollout(projectName, serviceName, service); err != nil {
 			return false, err
 		}
-		ui.Success(fmt.Sprintf("[%s/%s] deployed (%s)", projectName, serviceName, sha))
+		ui.Success(fmt.Sprintf("Deployed %s/%s (%s)", projectName, serviceName, sha))
 		return true, nil
 	}
 
@@ -379,11 +425,11 @@ func deployService(projectName string, serviceName string, service *docker.Servi
 		ui.Muted(fmt.Sprintf("[%s/%s] up to date", projectName, serviceName))
 		return false, nil
 	}
-	ui.Step(fmt.Sprintf("[%s/%s] rolling out update...", projectName, serviceName))
+	ui.Step(fmt.Sprintf("Rolling out %s/%s...", projectName, serviceName))
 	if err := docker.Rollout(projectName, serviceName, service); err != nil {
 		return false, err
 	}
-	ui.Success(fmt.Sprintf("[%s/%s] deployed", projectName, serviceName))
+	ui.Success(fmt.Sprintf("Deployed %s/%s", projectName, serviceName))
 	return false, nil
 }
 
@@ -405,7 +451,12 @@ func newServiceRestartCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return docker.Restart(projectName, serviceName)
+			ui.Step(fmt.Sprintf("Restarting %s...", serviceName))
+			if err := docker.Restart(projectName, serviceName); err != nil {
+				return err
+			}
+			ui.Success(fmt.Sprintf("Restarted %s", serviceName))
+			return nil
 		},
 	}
 }
@@ -485,14 +536,19 @@ func newServiceRemoveCmd() *cobra.Command {
 				return err
 			}
 			if !confirmed {
-				ui.Info("Cancelled.")
+				ui.Muted("Cancelled.")
 				return nil
 			}
 
+			ui.Step(fmt.Sprintf("Removing %s...", serviceName))
 			mounts := compose.Services[serviceName].VolumeMounts()
-			_ = docker.RemoveServiceContainer(projectName, serviceName)
+			if err := docker.RemoveServiceContainer(projectName, serviceName); err != nil {
+				ui.Warn(err.Error())
+			}
 			_ = caddy.RemoveSite(projectName, serviceName)
-			_ = caddy.ValidateAndReload()
+			if err := caddy.ValidateAndReload(); err != nil {
+				ui.Warn(err.Error())
+			}
 			_ = os.Remove(paths.ServiceEnvFile(projectName, serviceName))
 			_ = os.RemoveAll(paths.ServiceRepoDir(projectName, serviceName))
 
@@ -506,17 +562,17 @@ func newServiceRemoveCmd() *cobra.Command {
 			}
 
 			if len(mounts) > 0 && ui.IsInteractive() && !skipConfirm {
-				deleteVolumes, err := ui.PromptConfirm(fmt.Sprintf("Also delete %d volume(s) for %q?", len(mounts), serviceName), false)
+				deleteVolumes, err := ui.PromptConfirm(fmt.Sprintf("Also delete %d persistent volume(s) for %q?", len(mounts), serviceName), false)
 				if err == nil && deleteVolumes {
 					for _, mount := range mounts {
 						if err := docker.RemoveVolume(mount.Name); err != nil {
-							ui.Warn(fmt.Sprintf("Could not remove volume %s: %v", mount.Name, err))
+							ui.Warn(fmt.Sprintf("Couldn't remove volume %s", mount.Name))
 						}
 					}
 				}
 			}
 
-			ui.Success(fmt.Sprintf("Removed service %q from %q", serviceName, projectName))
+			ui.Success(fmt.Sprintf("Removed %q from project %q", serviceName, projectName))
 			return nil
 		},
 	}
