@@ -109,6 +109,10 @@ fi`,
 }
 
 func printServerAliasTip(host string) {
+	if !ssh.HasKeyAuth(host) {
+		ui.Muted("Tip: for passwordless deploys, run:")
+		fmt.Printf("  ssh-copy-id %s\n", host)
+	}
 	if strings.TrimSpace(os.Getenv("FOUNDATION_SERVER")) == host {
 		return
 	}

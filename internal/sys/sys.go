@@ -114,6 +114,7 @@ func ensureOwnerPermissions(user string) error {
 	if err := runQuiet("Couldn't grant Docker access", fmt.Sprintf("usermod -aG docker %s", user)); err != nil {
 		return err
 	}
+	_ = runQuiet("Couldn't reset app builder temp directory", "rm -rf /tmp/railpack")
 	return runQuiet("Couldn't set directory ownership", fmt.Sprintf("chown -R %s:%s %s", user, user, paths.RootDir))
 }
 
@@ -173,9 +174,6 @@ func ensureFilesystem() error {
 		if err := os.MkdirAll(dir, 0755); err != nil {
 			return err
 		}
-	}
-	if err := os.MkdirAll(paths.TempDir, 0700); err != nil {
-		return err
 	}
 	if err := os.WriteFile(paths.ProxyCaddyfile, []byte(caddyfileContent), 0644); err != nil {
 		return err

@@ -112,6 +112,11 @@ func controlSocketPath() string {
 	return filepath.Join(dir, "%C")
 }
 
+func HasKeyAuth(host string) bool {
+	command := exec.Command("ssh", "-o", "BatchMode=yes", "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "ConnectTimeout=5", "-o", "LogLevel=ERROR", host, "true")
+	return command.Run() == nil
+}
+
 func ResetConnection(host string) {
 	socketPath := controlSocketPath()
 	if socketPath == "" {

@@ -118,13 +118,7 @@ func BuildImage(repoDir string, projectName string, serviceName string, sha stri
 		return latestTag, false, nil
 	}
 
-	if err := os.MkdirAll(paths.TempDir, 0700); err != nil {
-		return "", true, err
-	}
-	buildEnv := append(os.Environ(),
-		"BUILDKIT_HOST=docker-container://"+paths.BuildkitName,
-		"TMPDIR="+paths.TempDir,
-	)
+	buildEnv := append(os.Environ(), "BUILDKIT_HOST=docker-container://"+paths.BuildkitName)
 	args := []string{"build", repoDir, "--name", taggedImage}
 	if output, err := runCombined(buildEnv, "railpack", args...); err != nil {
 		hint := "If your app needs custom setup, add a Dockerfile at the repo root."
