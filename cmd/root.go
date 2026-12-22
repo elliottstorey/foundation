@@ -53,8 +53,14 @@ func init() {
 	rootCmd.AddCommand(
 		newInitCmd(),
 		newStatusCmd(),
+		newServiceListCmd(),
+		newServiceAddCmd(),
+		newServiceDeployCmd(),
+		newServiceRestartCmd(),
+		newServiceLogsCmd(),
+		newServiceExecCmd(),
+		newServiceRemoveCmd(),
 		newProjectCmd(),
-		newServiceCmd(),
 		newEnvCmd(),
 		newDomainCmd(),
 		newVolumeCmd(),
@@ -152,7 +158,7 @@ func shouldRouteRemote(args []string) bool {
 	switch positional[0] {
 	case "init", "completion":
 		return false
-	case "project", "service", "env", "domain", "volume":
+	case "project", "env", "domain", "volume":
 		return len(positional) > 1
 	default:
 		return true
@@ -218,7 +224,7 @@ func extractServerAndForwardArgs(args []string) (string, []string, error) {
 func attachInferredProject(args []string) []string {
 	firstCommand := findFirstCommand(args)
 	switch firstCommand {
-	case "service", "env", "domain", "volume":
+	case "ls", "add", "deploy", "restart", "logs", "exec", "rm", "env", "domain", "volume":
 	default:
 		return args
 	}
@@ -269,7 +275,7 @@ func pickServerHost(showTip bool) (string, error) {
 		}
 		if chosen != manualServerOption {
 			if showTip {
-				fmt.Fprintf(os.Stderr, "%s\n", ui.MutedString(fmt.Sprintf("Tip: export FOUNDATION_SERVER=%s", chosen)))
+				ui.TipStderr("export this to skip picking a server:", fmt.Sprintf("export FOUNDATION_SERVER=%s", chosen))
 			}
 			return chosen, nil
 		}
@@ -286,7 +292,7 @@ func pickServerHost(showTip bool) (string, error) {
 		return "", fmt.Errorf("invalid server %q: expected an SSH host alias or user@host", host)
 	}
 	if showTip {
-		fmt.Fprintf(os.Stderr, "%s\n", ui.MutedString("Tip: add a Host alias in ~/.ssh/config, then set FOUNDATION_SERVER=<alias>"))
+		ui.TipStderr("add a Host alias in ~/.ssh/config, then export it:", "export FOUNDATION_SERVER=<alias>")
 	}
 	return host, nil
 }

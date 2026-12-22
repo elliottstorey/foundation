@@ -23,6 +23,10 @@ var (
 			BorderForeground(lipgloss.AdaptiveColor{Light: "#D1D5DB", Dark: "#4B5563"}).
 			Padding(0, 1).
 			MarginLeft(2)
+	tipStyle = lipgloss.NewStyle().
+			Border(lipgloss.NormalBorder(), false, false, false, true).
+			BorderForeground(lipgloss.AdaptiveColor{Light: "#1D4ED8", Dark: "#60A5FA"}).
+			PaddingLeft(1)
 )
 
 type DetailedError struct {
@@ -135,6 +139,22 @@ func Heading(title string) {
 	fmt.Println(BrandStyle.Render(title))
 }
 
+func Tip(title string, command string) {
+	content := mutedStyle.Render("Tip: " + title)
+	if command != "" {
+		content += "\n" + command
+	}
+	fmt.Println(tipStyle.Render(content))
+}
+
+func TipStderr(title string, command string) {
+	content := mutedStyle.Render("Tip: " + title)
+	if command != "" {
+		content += "\n" + command
+	}
+	fmt.Fprintln(os.Stderr, tipStyle.Render(content))
+}
+
 func StatusText(status string) string {
 	switch strings.ToLower(status) {
 	case "running", "healthy":
@@ -237,6 +257,18 @@ func PromptConfirm(title string, defaultYes bool) (bool, error) {
 		return false, err
 	}
 	return confirmed, nil
+}
+
+func VisibleWidth(text string) int {
+	return lipgloss.Width(text)
+}
+
+func PadRight(text string, width int) string {
+	padding := width - lipgloss.Width(text)
+	if padding <= 0 {
+		return text
+	}
+	return text + strings.Repeat(" ", padding)
 }
 
 func PrintTable(headers []string, rows [][]string) {

@@ -110,16 +110,16 @@ fi`,
 
 func printServerAliasTip(host string) {
 	if !ssh.HasKeyAuth(host) {
-		ui.Muted("Tip: for passwordless deploys, run:")
-		fmt.Printf("  ssh-copy-id %s\n", host)
+		fmt.Println()
+		ui.Tip("for passwordless deploys, run:", fmt.Sprintf("ssh-copy-id %s", host))
 	}
 	if strings.TrimSpace(os.Getenv("FOUNDATION_SERVER")) == host {
 		return
 	}
 	hosts, _ := ssh.ReadConfigHosts()
 	if slices.Contains(hosts, host) {
-		ui.Muted("Tip: set this to skip picking a server:")
-		fmt.Printf("  export FOUNDATION_SERVER=%s\n", host)
+		fmt.Println()
+		ui.Tip("set this to skip picking a server:", fmt.Sprintf("export FOUNDATION_SERVER=%s", host))
 		return
 	}
 
@@ -127,14 +127,13 @@ func printServerAliasTip(host string) {
 	if !hasUser {
 		hostName = host
 	}
-	ui.Muted("Tip: add this to ~/.ssh/config, then set FOUNDATION_SERVER:")
-	fmt.Println("  Host prod")
-	fmt.Printf("    HostName %s\n", hostName)
+	snippet := fmt.Sprintf("Host prod\n  HostName %s", hostName)
 	if hasUser && userPart != "" {
-		fmt.Printf("    User %s\n", userPart)
+		snippet += fmt.Sprintf("\n  User %s", userPart)
 	}
+	snippet += "\n\nexport FOUNDATION_SERVER=prod"
 	fmt.Println()
-	fmt.Println("  export FOUNDATION_SERVER=prod")
+	ui.Tip("add this to ~/.ssh/config, then export FOUNDATION_SERVER:", snippet)
 }
 
 func releaseBaseURL() string {

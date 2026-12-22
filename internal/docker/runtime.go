@@ -210,7 +210,7 @@ func Logs(projectName string, serviceName string) error {
 	if len(allIDs) == 0 {
 		return ui.NewDetailedError(
 			fmt.Sprintf("No container found for %s", serviceName),
-			fmt.Sprintf("Start it with: foundation service restart %s", serviceName),
+			fmt.Sprintf("Start it with: foundation restart %s", serviceName),
 			"",
 		)
 	}
@@ -224,7 +224,7 @@ func Logs(projectName string, serviceName string) error {
 			ui.Muted(fmt.Sprintf("No logs recorded for %s.", serviceName))
 		}
 		fmt.Println()
-		ui.Muted(fmt.Sprintf("Service is %s. Start it with: foundation service restart %s", status, serviceName))
+		ui.Muted(fmt.Sprintf("Service is %s. Start it with: foundation restart %s", status, serviceName))
 		return nil
 	}
 

@@ -28,10 +28,10 @@ foundation project create myapp
 cd ~/code/myapp   # directory name matches "myapp", so -p is inferred
 
 # 3. Add a database
-foundation service add postgres:16-alpine -e POSTGRES_PASSWORD=secret
+foundation add postgres:16-alpine -e POSTGRES_PASSWORD=secret
 
 # 4. Add a Git-backed app
-foundation service add https://github.com/you/api.git --branch main --port 8080
+foundation add git@github.com:you/api.git --branch main --port 8080
 
 # 5. Set env vars and attach a domain
 foundation env set api DATABASE_URL=postgres://postgres:secret@postgres:5432/postgres
@@ -39,10 +39,10 @@ foundation domain add api api.example.com
 
 # 6. Operate
 foundation status
-foundation service ls
-foundation service logs api
-foundation service exec api
-foundation service deploy -p otherapp api
+foundation ls
+foundation logs api
+foundation exec api
+foundation deploy -p otherapp api
 ```
 
 ## Commands
@@ -51,10 +51,17 @@ Global flags: `-s, --server <host>` (or `FOUNDATION_SERVER`), `-p, --project <pr
 
 - `foundation init [-s <host>] [--local] [-y]`
 - `foundation status`
+- `foundation ls`
+- `foundation add [name] [source] [--branch <ref>] [--port <n>] [-e K=V] [-v <path>]`
+- `foundation deploy [service]`
+- `foundation restart [service]`
+- `foundation logs [service]`
+- `foundation exec [service] [cmd...]`
+- `foundation rm [service] [-y]`
 - `foundation project ls | create [project] | rm [project] [-y]`
-- `foundation service ls | add [name] [source] [--branch <ref>] [--port <n>] [-e K=V] [-v <path>] | deploy [service] | restart [service] | logs [service] | exec [service] [cmd...] | rm [service] [-y]`
 - `foundation env ls [service] | set [service] [K=V ...] | rm [service] [K ...]`
 - `foundation domain ls [service] | add [service] [host] | redirect [service] [from] [to] | rm [service] [host]`
 - `foundation volume ls [service] | add [service] [path] | rm [service] [path] [-y]`
+- `foundation completion install | zsh | bash | fish`
 
 Missing arguments prompt interactively when running in a terminal.

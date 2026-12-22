@@ -17,23 +17,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newServiceCmd() *cobra.Command {
-	command := &cobra.Command{
-		Use:   "service",
-		Short: "Manage services in a project",
-	}
-	command.AddCommand(
-		newServiceListCmd(),
-		newServiceAddCmd(),
-		newServiceDeployCmd(),
-		newServiceRestartCmd(),
-		newServiceLogsCmd(),
-		newServiceExecCmd(),
-		newServiceRemoveCmd(),
-	)
-	return command
-}
-
 func newServiceListCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "ls",
@@ -49,7 +32,7 @@ func newServiceListCmd() *cobra.Command {
 			}
 			names := compose.ServiceNames()
 			if len(names) == 0 {
-				ui.Muted(fmt.Sprintf("No services in %q yet. Add one with: foundation service add", projectName))
+				ui.Muted(fmt.Sprintf("No services in %q yet. Add one with: foundation add", projectName))
 				return nil
 			}
 
@@ -134,7 +117,7 @@ func newServiceAddCmd() *cobra.Command {
 				return err
 			}
 			if _, exists := compose.Services[serviceName]; exists {
-				return fmt.Errorf("service %q already exists in %q (pass an explicit name: foundation service add <name> %s)", serviceName, projectName, source)
+				return fmt.Errorf("service %q already exists in %q (pass an explicit name: foundation add <name> %s)", serviceName, projectName, source)
 			}
 
 			envValues := make(map[string]string)
@@ -252,7 +235,7 @@ func newServiceAddCmd() *cobra.Command {
 
 			ui.Step(fmt.Sprintf("Starting %s...", serviceName))
 			if err := docker.Rollout(projectName, serviceName, service); err != nil {
-				nextHint := fmt.Sprintf("Kept %q so you don't have to rebuild — set env vars with `foundation env set %s KEY=VALUE` or remove with `foundation service rm %s`.", serviceName, serviceName, serviceName)
+				nextHint := fmt.Sprintf("Kept %q so you don't have to rebuild — set env vars with `foundation env set %s KEY=VALUE` or remove with `foundation rm %s`.", serviceName, serviceName, serviceName)
 				var detailed *ui.DetailedError
 				if errors.As(err, &detailed) {
 					if detailed.Hint != "" {
@@ -273,7 +256,8 @@ func newServiceAddCmd() *cobra.Command {
 			fmt.Println()
 			ui.Success(fmt.Sprintf("Added %q to project %q", serviceName, projectName))
 			if resolvedPort > 0 {
-				ui.Muted(fmt.Sprintf("  Next: attach a domain with `foundation domain add %s app.example.com`", serviceName))
+				fmt.Println()
+				ui.Tip("attach a domain with:", fmt.Sprintf("foundation domain add %s app.example.com", serviceName))
 			}
 			return nil
 		},

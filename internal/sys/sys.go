@@ -52,7 +52,7 @@ Requires=docker.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/bin/foundation service deploy
+ExecStart=/usr/local/bin/foundation deploy
 User=%s
 StandardOutput=journal
 StandardError=journal
