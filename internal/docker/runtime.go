@@ -94,18 +94,6 @@ func Rollout(projectName string, serviceName string, service *ServiceConfig) err
 		if output, err := runCombined("docker", "compose", "-f", composePath, "up", "-d", "--force-recreate", "--no-deps", serviceName); err != nil {
 			return ui.NewDetailedError(fmt.Sprintf("Couldn't start %s", serviceName), "", output)
 		}
-		startedIDs, _ := serviceAllContainerIDs(composePath, serviceName)
-		if len(startedIDs) == 0 {
-			return ui.NewDetailedError(fmt.Sprintf("%s failed to start", serviceName), "", "")
-		}
-		if err := waitForReady(startedIDs[0], service.Port(), 60*time.Second); err != nil {
-			logs := containerLogs(startedIDs[0], 25)
-			return ui.NewDetailedError(
-				fmt.Sprintf("%s failed to start", serviceName),
-				err.Error(),
-				logs,
-			)
-		}
 		return nil
 	}
 
@@ -134,7 +122,7 @@ func Rollout(projectName string, serviceName string, service *ServiceConfig) err
 	}
 
 	for _, newID := range newIDs {
-		if err := waitForReady(newID, service.Port(), 60*time.Second); err != nil {
+		if err := waitForReady(newID, service.Port(), 20*time.Second); err != nil {
 			logs := containerLogs(newID, 25)
 			if len(survivingOldIDs) > 0 {
 				for _, failedID := range newIDs {
@@ -193,13 +181,6 @@ func Restart(projectName string, serviceName string, service *ServiceConfig) err
 
 	if output, err := runCombined("docker", "compose", "-f", composePath, "restart", serviceName); err != nil {
 		return ui.NewDetailedError(fmt.Sprintf("Couldn't restart %s", serviceName), "", output)
-	}
-	if err := waitForReady(allIDs[0], service.Port(), 60*time.Second); err != nil {
-		return ui.NewDetailedError(
-			fmt.Sprintf("%s failed to start", serviceName),
-			err.Error(),
-			containerLogs(allIDs[0], 25),
-		)
 	}
 	return nil
 }
