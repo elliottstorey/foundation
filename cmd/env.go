@@ -54,9 +54,17 @@ func newEnvListCmd() *cobra.Command {
 				ui.Muted(fmt.Sprintf("No environment variables set for %s/%s.", projectName, serviceName))
 				return nil
 			}
-			for _, key := range keys {
-				fmt.Printf("%s=%s\n", key, values[key])
+			if !ui.IsStdoutTTY() {
+				for _, key := range keys {
+					fmt.Printf("%s=%s\n", key, values[key])
+				}
+				return nil
 			}
+			var rows [][]string
+			for _, key := range keys {
+				rows = append(rows, []string{ui.KeyText(key), values[key]})
+			}
+			ui.PrintTable([]string{"key", "value"}, rows)
 			return nil
 		},
 	}

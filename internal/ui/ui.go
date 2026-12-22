@@ -91,6 +91,18 @@ func IsInteractive() bool {
 	return info.Mode()&os.ModeCharDevice != 0
 }
 
+func IsStdoutTTY() bool {
+	info, err := os.Stdout.Stat()
+	if err != nil {
+		return false
+	}
+	return info.Mode()&os.ModeCharDevice != 0
+}
+
+func KeyText(key string) string {
+	return headerStyle.Render(key)
+}
+
 func Info(message string) {
 	fmt.Println(message)
 }
@@ -129,11 +141,25 @@ func StatusText(status string) string {
 		return okStyle.Render("● " + status)
 	case "starting", "restarting", "empty":
 		return warnStyle.Render("● " + status)
-	case "stopped", "exited", "unhealthy", "error", "dead":
+	case "stopped", "exited", "unhealthy", "error", "dead", "missing":
 		return errStyle.Render("● " + status)
 	default:
 		return mutedStyle.Render("○ " + status)
 	}
+}
+
+func RatioText(running int, total int) string {
+	label := fmt.Sprintf("%d/%d running", running, total)
+	if total == 0 {
+		return mutedStyle.Render("○ 0 services")
+	}
+	if running == total {
+		return okStyle.Render("● " + label)
+	}
+	if running > 0 {
+		return warnStyle.Render("● " + label)
+	}
+	return errStyle.Render("● " + label)
 }
 
 func PromptInput(title string, placeholder string, defaultValue string) (string, error) {

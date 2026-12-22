@@ -53,7 +53,7 @@ func newProjectListCmd() *cobra.Command {
 						healthyCount++
 					}
 				}
-				rows = append(rows, []string{projectName, fmt.Sprintf("%d/%d running", healthyCount, len(serviceNames))})
+				rows = append(rows, []string{projectName, ui.RatioText(healthyCount, len(serviceNames))})
 			}
 
 			ui.PrintTable([]string{"project", "services"}, rows)

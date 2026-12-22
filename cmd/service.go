@@ -392,6 +392,14 @@ func deployService(projectName string, serviceName string, service *docker.Servi
 			return false, err
 		}
 		if !changed {
+			if !docker.HasRunningContainer(projectName, serviceName) {
+				ui.Step(fmt.Sprintf("Starting %s/%s...", projectName, serviceName))
+				if err := docker.Rollout(projectName, serviceName, service); err != nil {
+					return false, err
+				}
+				ui.Success(fmt.Sprintf("Started %s/%s (%s)", projectName, serviceName, sha))
+				return false, nil
+			}
 			ui.Muted(fmt.Sprintf("[%s/%s] up to date (%s)", projectName, serviceName, sha))
 			return false, nil
 		}
@@ -449,7 +457,7 @@ func newServiceRestartCmd() *cobra.Command {
 				return err
 			}
 			ui.Step(fmt.Sprintf("Restarting %s...", serviceName))
-			if err := docker.Restart(projectName, serviceName); err != nil {
+			if err := docker.Restart(projectName, serviceName, compose.Services[serviceName]); err != nil {
 				return err
 			}
 			ui.Success(fmt.Sprintf("Restarted %s", serviceName))

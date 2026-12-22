@@ -71,13 +71,16 @@ func newDomainListCmd() *cobra.Command {
 				ui.Muted(fmt.Sprintf("No domains configured for %s/%s.", projectName, serviceName))
 				return nil
 			}
+			var rows [][]string
+			service := compose.Services[serviceName]
 			for _, entry := range entries {
 				if entry.RedirectTo != "" {
-					fmt.Printf("%s -> %s\n", entry.Host, entry.RedirectTo)
+					rows = append(rows, []string{entry.Host, ui.MutedString("redirect → " + entry.RedirectTo)})
 				} else {
-					fmt.Println(entry.Host)
+					rows = append(rows, []string{entry.Host, ui.MutedString(fmt.Sprintf("port %d", service.Port()))})
 				}
 			}
+			ui.PrintTable([]string{"domain", "target"}, rows)
 			return nil
 		},
 	}
