@@ -89,11 +89,12 @@ func Rollout(projectName string, serviceName string, service *ServiceConfig) err
 	composePath := paths.ProjectCompose(projectName)
 	existingIDs, _ := serviceContainerIDs(composePath, serviceName)
 
-	if len(service.Volumes) > 0 || len(existingIDs) == 0 {
+	canZeroDowntime := len(service.Volumes) == 0 && len(existingIDs) > 0 && isContainerStable(existingIDs[0])
+	if !canZeroDowntime {
 		if output, err := runCombined("docker", "compose", "-f", composePath, "up", "-d", "--force-recreate", "--no-deps", serviceName); err != nil {
 			return ui.NewDetailedError(fmt.Sprintf("Couldn't start %s", serviceName), "", output)
 		}
-		startedIDs, _ := serviceContainerIDs(composePath, serviceName)
+		startedIDs, _ := serviceAllContainerIDs(composePath, serviceName)
 		if len(startedIDs) == 0 {
 			return ui.NewDetailedError(fmt.Sprintf("%s failed to start", serviceName), "", "")
 		}
@@ -123,8 +124,11 @@ func Rollout(projectName string, serviceName string, service *ServiceConfig) err
 	}
 
 	var newIDs []string
+	var survivingOldIDs []string
 	for _, id := range updatedIDs {
-		if !existingSet[id] {
+		if existingSet[id] {
+			survivingOldIDs = append(survivingOldIDs, id)
+		} else {
 			newIDs = append(newIDs, id)
 		}
 	}
@@ -132,23 +136,52 @@ func Rollout(projectName string, serviceName string, service *ServiceConfig) err
 	for _, newID := range newIDs {
 		if err := waitForReady(newID, service.Port(), 60*time.Second); err != nil {
 			logs := containerLogs(newID, 25)
-			for _, failedID := range newIDs {
-				_, _ = runOutput("docker", "stop", "-t", "5", failedID)
-				_, _ = runOutput("docker", "rm", failedID)
+			if len(survivingOldIDs) > 0 {
+				for _, failedID := range newIDs {
+					_, _ = runOutput("docker", "stop", "-t", "5", failedID)
+					_, _ = runOutput("docker", "rm", failedID)
+				}
+				return ui.NewDetailedError(
+					fmt.Sprintf("New version of %s failed to start", serviceName),
+					fmt.Sprintf("Kept the previous version running (%s).", err.Error()),
+					logs,
+				)
 			}
 			return ui.NewDetailedError(
-				fmt.Sprintf("New version of %s failed to start", serviceName),
-				fmt.Sprintf("Kept the previous version running (%s).", err.Error()),
+				fmt.Sprintf("%s failed to start", serviceName),
+				err.Error(),
 				logs,
 			)
 		}
 	}
 
-	for _, oldID := range existingIDs {
+	for _, oldID := range survivingOldIDs {
 		_, _ = runOutput("docker", "stop", "-t", "10", oldID)
 		_, _ = runOutput("docker", "rm", oldID)
 	}
 	return nil
+}
+
+func isContainerStable(containerID string) bool {
+	raw, err := runOutput("docker", "inspect", "--format", "{{.State.Running}}|{{.State.Restarting}}|{{.RestartCount}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}", containerID)
+	if err != nil {
+		return false
+	}
+	parts := strings.SplitN(raw, "|", 4)
+	if len(parts) < 3 {
+		return false
+	}
+	running := parts[0] == "true"
+	restarting := parts[1] == "true"
+	restartCount, _ := strconv.Atoi(parts[2])
+	health := ""
+	if len(parts) == 4 {
+		health = strings.TrimSpace(parts[3])
+	}
+	if !running || restarting || restartCount > 0 {
+		return false
+	}
+	return health == "" || health == "healthy"
 }
 
 func Restart(projectName string, serviceName string, service *ServiceConfig) error {
